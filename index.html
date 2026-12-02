@@ -215,6 +215,19 @@ kbd{font-family:"JetBrains Mono",monospace; background:var(--surface-2); border:
 </section>
 
 <section class="card">
+  <div class="sec-title">
+    <h2>Your loops</h2>
+    <span class="hint">Embed real audio you have the rights to — it loops under your playing.</span>
+  </div>
+  <div class="chip-row" style="margin-bottom:10px">
+    <label class="btn" style="cursor:pointer">＋ Add files<input id="loopFile" type="file" accept="audio/*" multiple hidden></label>
+    <input id="loopUrl" type="url" placeholder="Paste a direct audio URL (e.g. GitHub raw)" style="flex:1;min-width:150px;background:var(--surface-2);color:var(--fg);border:1px solid var(--line);border-radius:11px;padding:9px 12px;font-size:13px">
+    <button class="btn" id="loopUrlBtn">Load</button>
+  </div>
+  <div class="chip-row" id="loopChips"></div>
+</section>
+
+<section class="card">
   <div class="kb-head">
     <div class="sec-title" style="margin:0"><h2>Keyboard</h2></div>
     <div class="octrl">
@@ -233,7 +246,7 @@ kbd{font-family:"JetBrains Mono",monospace; background:var(--surface-2); border:
     <p class="note"><b>Android (Chrome):</b> power on the keyboard, tap <b>Connect</b>, pick it from the list (shows as SMK25 / M-VAVE / MIDI). Not in the phone's Bluetooth settings — that's normal. If missing, disconnect it from other devices first.</p>
     <p class="note"><b>Windows / Mac:</b> plug in by USB, tap <b>USB</b>. <b>iPhone:</b> browsers can't do Bluetooth MIDI — use a Web MIDI Browser app + midimittr.</p>
     <p class="note"><b>Looping:</b> Record → Finish → it repeats → Overdub to stack layers, switching pads as you go. <b>Bind Record button</b> drives the whole cycle from one SMK-25 pad (spacebar on a computer).</p>
-    <p class="note">Real instruments: <a href="https://gleitz.github.io/midi-js-soundfonts/" target="_blank" rel="noopener">FluidR3 GM</a> (CC BY 3.0) via <a href="https://github.com/danigb/soundfont-player" target="_blank" rel="noopener">soundfont-player</a> (MIT). Backing grooves are generated patterns, not recordings.</p>
+    <p class="note">Sounds: real instruments from <a href="https://gleitz.github.io/midi-js-soundfonts/" target="_blank" rel="noopener">FluidR3 GM</a> (CC BY 3.0) via <a href="https://github.com/danigb/soundfont-player" target="_blank" rel="noopener">soundfont-player</a>; real TR-808 drums via <a href="https://github.com/oramics/sampled" target="_blank" rel="noopener">oramics/sampled</a>. Grooves are arranged from these real samples. For full recorded backing, add your own under <b>Your loops</b>.</p>
   </details>
 </section>
 
@@ -259,7 +272,7 @@ function ensureAudio(){
   const len = ctx.sampleRate*2; noiseBuffer = ctx.createBuffer(1,len,ctx.sampleRate);
   const nd = noiseBuffer.getChannelData(0);
   for(let i=0;i<len;i++) nd[i]=Math.random()*2-1;
-  preloadInstruments();
+  preloadInstruments(); loadDrums();
 }
 function makeImpulse(sec,decay){
   const len=Math.floor(ctx.sampleRate*sec), b=ctx.createBuffer(2,len,ctx.sampleRate);
@@ -347,6 +360,61 @@ const INSTRUMENTS = {
   banjo:{name:"Banjo",grp:"World",color:"#e0a05a",patch:"banjo",fb:"nylon",gain:0.3},
   koto:{name:"Koto",grp:"World",color:"#d9a06a",patch:"koto",fb:"nylon",gain:0.3}
 };
+/* sustaining instruments: held notes use the (infinitely-sustaining) synth, samples still used for backing */
+["organ","rockorgan","churchorgan","strings","violin","cello","synthstr","pad","polypad","choir","voices","accordion","tango","harmonica","trumpet","trombone","sax","brasssec","synthbrass","flute","clarinet","panflute","oboe","lead","square"].forEach(id=>{ if(INSTRUMENTS[id]) INSTRUMENTS[id].sustain=true; });
+function addSample(id,name,grp,color,patch,fb,sustain,gain){ INSTRUMENTS[id]={name,grp,color,patch,fb,sustain:!!sustain,gain:gain||0.3}; }
+/* --- more real General MIDI instruments --- */
+addSample("duduk","Duduk","Winds","#c98a5a","english_horn","oboe",true,0.28);
+addSample("englishhorn","English Horn","Winds","#c9a05a","english_horn","oboe",true,0.26);
+addSample("bassoon","Bassoon","Winds","#b0995a","bassoon","flute",true,0.26);
+addSample("piccolo","Piccolo","Winds","#aad0e0","piccolo","flute",true,0.24);
+addSample("recorder","Recorder","Winds","#9fc8d0","recorder","flute",true,0.26);
+addSample("shakuhachi","Shakuhachi","Winds","#bcae8a","shakuhachi","flute",true,0.26);
+addSample("ocarina","Ocarina","Winds","#9fbcd0","ocarina","flute",true,0.26);
+addSample("whistle","Whistle","Winds","#bcd0d0","whistle","flute",true,0.24);
+addSample("shanai","Shanai","Winds","#caa06a","shanai","oboe",true,0.26);
+addSample("bagpipe","Bagpipe","Winds","#c0a86a","bagpipe","accordion",true,0.24);
+addSample("frenchhorn","French Horn","Brass","#e0a84a","french_horn","trumpet",true,0.24);
+addSample("tuba","Tuba","Brass","#d09a4a","tuba","bass",true,0.26);
+addSample("mutetrumpet","Muted Trumpet","Brass","#eab84a","muted_trumpet","trumpet",true,0.24);
+addSample("sopsax","Soprano Sax","Brass","#eab244","soprano_sax","trumpet",true,0.24);
+addSample("altosax","Alto Sax","Brass","#e8aa44","alto_sax","trumpet",true,0.24);
+addSample("barisax","Baritone Sax","Brass","#d8a244","baritone_sax","trumpet",true,0.24);
+addSample("tremstr","Tremolo Strings","Strings","#e8c04a","tremolo_strings","strings",true,0.22);
+addSample("pizzstr","Pizzicato Strings","Strings","#e8bf4a","pizzicato_strings","pluck",false,0.27);
+addSample("harp","Orchestral Harp","Strings","#e0c060","orchestral_harp","pluck",false,0.3);
+addSample("fiddle","Fiddle","Strings","#e0a060","fiddle","strings",true,0.24);
+addSample("contrabass","Contrabass","Strings","#c89a5a","contrabass","bass",false,0.34);
+addSample("synbass2","Synth Bass 2","Bass","#36a85a","synth_bass_2","bass",false,0.4);
+addSample("fretless","Fretless Bass","Bass","#40b870","fretless_bass","bass",false,0.4);
+addSample("mutedgtr","Muted Guitar","Guitar","#9fbf7a","electric_guitar_muted","pluck",false,0.3);
+addSample("harmonics","Guitar Harmonics","Guitar","#8fd0b0","guitar_harmonics","pluck",false,0.3);
+addSample("shamisen","Shamisen","World","#d09a6a","shamisen","nylon",false,0.3);
+addSample("dulcimer","Dulcimer","World","#c99a7a","dulcimer","marimba",false,0.3);
+addSample("agogo","Agogo","Mallets","#e8a860","agogo","bells",false,0.3);
+addSample("woodblock","Woodblock","Mallets","#c89a6a","woodblock","marimba",false,0.3);
+addSample("taiko","Taiko Drum","Mallets","#c05a4a","taiko_drum","bass",false,0.34);
+addSample("timpani","Timpani","Mallets","#b08a6a","timpani","bass",false,0.34);
+addSample("charang","Charang Lead","Synth","#4f8bff","lead_5_charang","lead",true,0.26);
+addSample("voicelead","Voice Lead","Synth","#6f9bff","lead_6_voice","choir",true,0.26);
+addSample("fifths","Fifths Lead","Synth","#5f8be0","lead_7_fifths","lead",true,0.26);
+addSample("newage","New Age Pad","Pads","#a85ad8","pad_1_new_age","pad",true,0.22);
+addSample("bowedpad","Bowed Pad","Pads","#9b6ad8","pad_5_bowed","pad",true,0.22);
+addSample("metalpad","Metallic Pad","Pads","#8f7ad0","pad_6_metallic","pad",true,0.22);
+addSample("halopad","Halo Pad","Pads","#a86bd8","pad_7_halo","pad",true,0.22);
+addSample("sweeppad","Sweep Pad","Pads","#9b5ad8","pad_8_sweep","pad",true,0.22);
+addSample("crystal","Crystal","Pads","#8fd0e0","fx_3_crystal","bells",true,0.24);
+addSample("atmosphere","Atmosphere","Pads","#8fb0e0","fx_4_atmosphere","pad",true,0.22);
+/* --- classic-synth voices (synthesized, named after the classics) --- */
+INSTRUMENTS.m1piano={name:"M1 Piano",grp:"Classic Synth",color:"#6a8cff",fb:"m1piano",gain:0.3,partials:[{type:"triangle",gain:0.9},{type:"sine",gain:0.6,ratio:2},{type:"sine",gain:0.3,ratio:4}],env:{a:0.003,d:1.2,s:0.1,r:0.5},filter:{base:2600,env:4000,q:0.6},verb:0.3};
+INSTRUMENTS.junopad={name:"Juno Pad",grp:"Classic Synth",color:"#b06ad8",fb:"junopad",sustain:true,gain:0.22,partials:[{type:"sawtooth",gain:0.7,detune:-6},{type:"sawtooth",gain:0.7,detune:6},{type:"triangle",gain:0.3,ratio:0.5}],env:{a:0.4,d:1,s:0.8,r:1},filter:{base:600,env:1600,q:1.2},verb:0.4};
+INSTRUMENTS.jpbrass={name:"JP-8 Brass",grp:"Classic Synth",color:"#e09a4a",fb:"jpbrass",sustain:true,gain:0.24,partials:[{type:"sawtooth",gain:0.7,detune:-5},{type:"sawtooth",gain:0.7,detune:5}],env:{a:0.08,d:0.3,s:0.85,r:0.3},filter:{base:700,env:2600,q:1.4},verb:0.24};
+INSTRUMENTS.dxbell={name:"DX Bell",grp:"Classic Synth",color:"#f06a9a",fb:"dxbell",gain:0.28,partials:[{type:"sine",gain:1},{type:"sine",gain:0.5,ratio:7},{type:"sine",gain:0.3,ratio:11}],env:{a:0.002,d:1.8,s:0,r:0.8},filter:{base:3000,env:3000,q:0.5},verb:0.38};
+INSTRUMENTS.moogbass={name:"Moog Bass",grp:"Classic Synth",color:"#38a85a",fb:"moogbass",gain:0.4,partials:[{type:"sawtooth",gain:0.8},{type:"sawtooth",gain:0.5,detune:8},{type:"sine",gain:0.8,ratio:0.5}],env:{a:0.005,d:0.4,s:0.7,r:0.2},filter:{base:300,env:1600,q:3.5},verb:0.04};
+INSTRUMENTS.prophet={name:"Prophet Saw",grp:"Classic Synth",color:"#4f7bff",fb:"prophet",sustain:true,gain:0.22,partials:[{type:"sawtooth",gain:0.6,detune:-10},{type:"sawtooth",gain:0.7},{type:"sawtooth",gain:0.6,detune:10}],env:{a:0.02,d:0.4,s:0.7,r:0.4},filter:{base:1200,env:3000,q:1.6},verb:0.3};
+INSTRUMENTS.acidlead={name:"Acid Lead",grp:"Classic Synth",color:"#00c0ff",fb:"acidlead",sustain:true,gain:0.24,partials:[{type:"sawtooth",gain:0.9}],env:{a:0.003,d:0.2,s:0.5,r:0.2},filter:{base:500,env:4000,q:7},verb:0.18};
+INSTRUMENTS.obpad={name:"OB Pad",grp:"Classic Synth",color:"#8f7ad0",fb:"obpad",sustain:true,gain:0.22,partials:[{type:"sawtooth",gain:0.6,detune:-7},{type:"sawtooth",gain:0.6,detune:7},{type:"square",gain:0.2}],env:{a:0.3,d:0.8,s:0.8,r:0.9},filter:{base:800,env:1800,q:1},verb:0.42};
+INSTRUMENTS.jupsub={name:"808 Sub",grp:"Classic Synth",color:"#1f9a52",fb:"jupsub",gain:0.5,partials:[{type:"sine",gain:1},{type:"triangle",gain:0.15,ratio:2}],env:{a:0.01,d:0.4,s:0.85,r:0.3},filter:{base:200,env:300,q:0.6},verb:0};
 
 /* ---- sample loading (soundfont-player, FluidR3 GM) ---- */
 const sampleInst = Object.create(null);
@@ -373,7 +441,8 @@ function preloadInstruments(){
 /* ---- unified voice trigger (sample → synth fallback) ---- */
 function voiceTrigger(instId, midi, vel, startTime, stopTime, dest){
   const cfg=INSTRUMENTS[instId]||INSTRUMENTS.grand;
-  if(cfg.patch && !samplesBlocked){
+  const held = stopTime==null;   // live key held; one-shot samples can't sustain, so synth takes over
+  if(cfg.patch && !samplesBlocked && !(held && cfg.sustain)){
     const entry=sampleInst[instId];
     if(entry && entry.inst){
       const scale=(dest===backingBus && backingBus)? backingBus.gain.value : 1;
@@ -384,8 +453,10 @@ function voiceTrigger(instId, midi, vel, startTime, stopTime, dest){
       return {release(){}};
     } else { loadSampleInstrument(instId); }
     instId = cfg.fb || "grand";
+  } else if(!cfg.partials){
+    instId = cfg.fb || "grand";
   }
-  return synthVoice((INSTRUMENTS[instId]&&INSTRUMENTS[instId].partials)?instId:(cfg.fb||"grand"), midi, vel, startTime, stopTime, dest);
+  return synthVoice((INSTRUMENTS[instId]&&INSTRUMENTS[instId].partials)?instId:"grand", midi, vel, startTime, stopTime, dest);
 }
 
 function synthVoice(instId, midi, vel, startTime, stopTime, dest){
@@ -416,23 +487,36 @@ function synthVoice(instId, midi, vel, startTime, stopTime, dest){
   return {release};
 }
 
-/* ---- drums ---- */
-function kick(t){ const o=ctx.createOscillator(),g=ctx.createGain(); o.frequency.setValueAtTime(150,t); o.frequency.exponentialRampToValueAtTime(48,t+0.11);
+/* ---- drums: real TR-808 samples, synth fallback ---- */
+const DRUM_NAMES=["kick","snare","hatc","hato","clap","congah","congal","rim","shaker","cowbell","clave"];
+const drumBuf={}; let drumsReady=false;
+function loadDrums(){ DRUM_NAMES.forEach(name=>{ fetch("drums/"+name+".wav").then(r=>{ if(!r.ok) throw 0; return r.arrayBuffer(); })
+  .then(ab=>ctx.decodeAudioData(ab)).then(buf=>{ drumBuf[name]=buf; drumsReady=true; }).catch(()=>{}); }); }
+function playSample(name,t,gain,rate){ const b=drumBuf[name]; if(!b) return false; const s=ctx.createBufferSource(); s.buffer=b; if(rate) s.playbackRate.value=rate;
+  const g=ctx.createGain(); g.gain.value=gain==null?1:gain; s.connect(g); g.connect(drumBus); s.start(t); return true; }
+function kick(t){ if(!playSample("kick",t,1)) synthKick(t); }
+function snare(t){ if(!playSample("snare",t,0.9)) synthSnare(t); }
+function hat(t,open){ if(!playSample(open?"hato":"hatc",t,0.6)) synthHat(t,open); }
+function clap(t){ if(!playSample("clap",t,0.7)) synthClap(t); }
+function conga(t,hi){ if(!playSample(hi?"congah":"congal",t,0.8)) synthConga(t,hi); }
+function rim(t){ if(!playSample("rim",t,0.8)) synthRim(t); }
+function shaker(t){ if(!playSample("shaker",t,0.7)) synthShaker(t); }
+function synthKick(t){ const o=ctx.createOscillator(),g=ctx.createGain(); o.frequency.setValueAtTime(150,t); o.frequency.exponentialRampToValueAtTime(48,t+0.11);
   g.gain.setValueAtTime(1,t); g.gain.exponentialRampToValueAtTime(0.001,t+0.32); o.connect(g); g.connect(drumBus); o.start(t); o.stop(t+0.34); }
-function snare(t){ const n=noiseSrc(),f=ctx.createBiquadFilter(),g=ctx.createGain(); f.type="highpass"; f.frequency.value=1600;
+function synthSnare(t){ const n=noiseSrc(),f=ctx.createBiquadFilter(),g=ctx.createGain(); f.type="highpass"; f.frequency.value=1600;
   g.gain.setValueAtTime(0.65,t); g.gain.exponentialRampToValueAtTime(0.001,t+0.17); n.connect(f); f.connect(g); g.connect(drumBus); n.start(t); n.stop(t+0.2);
   const o=ctx.createOscillator(),g2=ctx.createGain(); o.type="triangle"; o.frequency.value=190; g2.gain.setValueAtTime(0.4,t); g2.gain.exponentialRampToValueAtTime(0.001,t+0.1);
   o.connect(g2); g2.connect(drumBus); o.start(t); o.stop(t+0.12); }
-function hat(t,open){ const n=noiseSrc(),f=ctx.createBiquadFilter(),g=ctx.createGain(); f.type="highpass"; f.frequency.value=8000; const dur=open?0.26:0.045;
+function synthHat(t,open){ const n=noiseSrc(),f=ctx.createBiquadFilter(),g=ctx.createGain(); f.type="highpass"; f.frequency.value=8000; const dur=open?0.26:0.045;
   g.gain.setValueAtTime(0.28,t); g.gain.exponentialRampToValueAtTime(0.001,t+dur); n.connect(f); f.connect(g); g.connect(drumBus); n.start(t); n.stop(t+dur+0.02); }
-function clap(t){ for(let i=0;i<3;i++){ const d=i*0.012; const n=noiseSrc(),f=ctx.createBiquadFilter(),g=ctx.createGain(); f.type="bandpass"; f.frequency.value=1500; f.Q.value=1.2;
+function synthClap(t){ for(let i=0;i<3;i++){ const d=i*0.012; const n=noiseSrc(),f=ctx.createBiquadFilter(),g=ctx.createGain(); f.type="bandpass"; f.frequency.value=1500; f.Q.value=1.2;
   g.gain.setValueAtTime(0.5,t+d); g.gain.exponentialRampToValueAtTime(0.001,t+d+0.09); n.connect(f); f.connect(g); g.connect(drumBus); n.start(t+d); n.stop(t+d+0.1); } }
-function conga(t,hi){ const o=ctx.createOscillator(),g=ctx.createGain(); o.type="sine"; const f0=hi?350:200; o.frequency.setValueAtTime(f0*1.6,t); o.frequency.exponentialRampToValueAtTime(f0,t+0.06);
+function synthConga(t,hi){ const o=ctx.createOscillator(),g=ctx.createGain(); o.type="sine"; const f0=hi?350:200; o.frequency.setValueAtTime(f0*1.6,t); o.frequency.exponentialRampToValueAtTime(f0,t+0.06);
   g.gain.setValueAtTime(0.5,t); g.gain.exponentialRampToValueAtTime(0.001,t+0.18); o.connect(g); g.connect(drumBus); o.start(t); o.stop(t+0.2); }
-function rim(t){ const o=ctx.createOscillator(),g=ctx.createGain(); o.type="square"; o.frequency.value=440; g.gain.setValueAtTime(0.35,t); g.gain.exponentialRampToValueAtTime(0.001,t+0.04);
+function synthRim(t){ const o=ctx.createOscillator(),g=ctx.createGain(); o.type="square"; o.frequency.value=440; g.gain.setValueAtTime(0.35,t); g.gain.exponentialRampToValueAtTime(0.001,t+0.04);
   o.connect(g); g.connect(drumBus); o.start(t); o.stop(t+0.05); const n=noiseSrc(),f=ctx.createBiquadFilter(),g2=ctx.createGain(); f.type="highpass"; f.frequency.value=2500;
   g2.gain.setValueAtTime(0.25,t); g2.gain.exponentialRampToValueAtTime(0.001,t+0.03); n.connect(f); f.connect(g2); g2.connect(drumBus); n.start(t); n.stop(t+0.04); }
-function shaker(t){ const n=noiseSrc(),f=ctx.createBiquadFilter(),g=ctx.createGain(); f.type="highpass"; f.frequency.value=6000;
+function synthShaker(t){ const n=noiseSrc(),f=ctx.createBiquadFilter(),g=ctx.createGain(); f.type="highpass"; f.frequency.value=6000;
   g.gain.setValueAtTime(0.16,t); g.gain.exponentialRampToValueAtTime(0.001,t+0.06); n.connect(f); f.connect(g); g.connect(drumBus); n.start(t); n.stop(t+0.08); }
 
 /* ============================ STATE ============================ */
@@ -515,11 +599,32 @@ const STYLES={
 const BEAT_CATS=["Pop & Rock","Electronic","Hip-Hop","Latin","Jazz & World"];
 let beatName=null, beatG=0, beatNext=0, beatTimer=null, bpm=96;
 function toggleBeat(name){ ensureAudio(); if(beatName===name){ stopBeat(); return; }
+  stopLoop();
   beatName=name; beatG=0; beatNext=ctx.currentTime+0.08; const st=STYLES[name];
   loadSampleInstrument(st.chInst); loadSampleInstrument(st.bsInst);
   if(st.bpm){ bpm=st.bpm; const bs=document.getElementById("bpm"); bs.value=Math.min(+bs.max,Math.max(+bs.min,bpm)); document.getElementById("bpmVal").textContent=bpm; }
   if(!beatTimer) beatTimer=setInterval(beatSched,25); renderBeats(); }
 function stopBeat(){ beatName=null; if(beatTimer){clearInterval(beatTimer);beatTimer=null;} renderBeats(); }
+
+/* ---- user loops (embed real audio by file or URL) ---- */
+const userLoops=[]; let loopSource=null, playingLoop=null;
+function stopLoop(){ if(loopSource){ try{loopSource.stop();}catch(e){} loopSource=null; } playingLoop=null; renderLoops(); }
+function stopAllBacking(){ stopBeat(); stopLoop(); }
+function decodeAB(ab){ return new Promise((res,rej)=>{ ctx.decodeAudioData(ab,res,rej); }); }
+function addLoopFiles(files){ ensureAudio(); Array.from(files).forEach(f=>{
+  f.arrayBuffer().then(ab=>decodeAB(ab)).then(buf=>{ userLoops.push({name:f.name.replace(/\.[^.]+$/,"").slice(0,20),buffer:buf}); renderLoops(); }).catch(()=>toast("Couldn't read "+f.name)); }); }
+function addLoopURL(url){ ensureAudio(); if(!url) return; const nm=(url.split("/").pop()||"loop").replace(/\.[^.?]+.*$/,"").slice(0,20)||"loop"; toast("Loading "+nm+"…");
+  fetch(url).then(r=>{ if(!r.ok) throw 0; return r.arrayBuffer(); }).then(ab=>decodeAB(ab)).then(buf=>{ userLoops.push({name:nm,buffer:buf}); renderLoops(); toast("Added "+nm); })
+    .catch(()=>toast("Couldn't load — blocked in preview, or the URL has no audio/CORS. Works on the hosted site.")); }
+function playLoop(i){ ensureAudio(); if(playingLoop===i && loopSource){ stopLoop(); return; } stopAllBacking();
+  const s=ctx.createBufferSource(); s.buffer=userLoops[i].buffer; s.loop=true; s.connect(backingBus); s.start(); loopSource=s; playingLoop=i; renderLoops(); renderBeats(); }
+function removeLoop(i){ if(playingLoop===i) stopLoop(); userLoops.splice(i,1); if(playingLoop>i) playingLoop--; renderLoops(); }
+function renderLoops(){ const wrap=document.getElementById("loopChips"); if(!wrap) return; wrap.innerHTML="";
+  if(!userLoops.length){ const e=document.createElement("span"); e.className="muted"; e.style.fontSize="12px"; e.textContent="No loops yet — add audio files or paste a direct audio URL."; wrap.appendChild(e); return; }
+  userLoops.forEach((l,i)=>{ const g=document.createElement("span"); g.style.cssText="display:inline-flex;gap:4px";
+    const c=document.createElement("button"); c.className="chip"+(playingLoop===i?" on":""); c.textContent=(playingLoop===i?"◼ ":"▶ ")+l.name; c.addEventListener("click",()=>playLoop(i));
+    const x=document.createElement("button"); x.className="chip"; x.style.padding="9px 11px"; x.textContent="✕"; x.addEventListener("click",ev=>{ev.stopPropagation();removeLoop(i);});
+    g.appendChild(c); g.appendChild(x); wrap.appendChild(g); }); }
 function beatSched(){ if(!beatName) return; const st=STYLES[beatName], spb=(60/bpm)/4, total=st.prog.length*16;
   while(beatNext<ctx.currentTime+0.14){ const sw=(st.swing&&(beatG%2===1))?spb*st.swing:0; playStep(st,beatG,beatNext+sw); beatNext+=spb; beatG=(beatG+1)%total; } }
 function playStep(st,g,t){ const s=g%16, bar=Math.floor(g/16)%st.prog.length, spb=(60/bpm)/4;
@@ -693,11 +798,13 @@ document.getElementById("octDown").addEventListener("click",()=>{ octaveBase=Mat
 document.getElementById("bpm").addEventListener("input",e=>{ bpm=+e.target.value; document.getElementById("bpmVal").textContent=bpm; });
 document.getElementById("vol").addEventListener("input",e=>{ if(master) master.gain.value=(+e.target.value)/100; });
 document.getElementById("backVol").addEventListener("input",e=>{ if(backingBus) backingBus.gain.value=(+e.target.value)/100; });
+document.getElementById("loopFile").addEventListener("change",e=>{ addLoopFiles(e.target.files); e.target.value=""; });
+document.getElementById("loopUrlBtn").addEventListener("click",()=>{ const u=document.getElementById("loopUrl").value.trim(); if(u) addLoopURL(u); });
 document.getElementById("iosClose").addEventListener("click",()=>{ document.getElementById("iosBanner").hidden=true; });
 document.getElementById("frameClose").addEventListener("click",()=>{ document.getElementById("frameBanner").hidden=true; });
 let EMBEDDED=false; try{ EMBEDDED=window.top!==window.self; }catch(e){ EMBEDDED=true; }
 if(EMBEDDED){ document.getElementById("frameBanner").hidden=false; setStatus("Preview — host to connect",""); } else if(IS_IOS){ document.getElementById("iosBanner").hidden=false; setStatus("iOS — tap for setup",""); }
 if(samplesBlocked) setLoad("","built-in sounds");
 
-initTheme(); loadPads(); loadTransport(); renderPads(); renderTransportBind(); renderBeats(); renderPiano(); render(); tick();
+initTheme(); loadPads(); loadTransport(); renderPads(); renderTransportBind(); renderBeats(); renderLoops(); renderPiano(); render(); tick();
 </script>
