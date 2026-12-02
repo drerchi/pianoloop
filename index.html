@@ -280,6 +280,8 @@ let ctx=null, master=null, reverbGain=null, drumBus=null, backingBus=null, noise
 function ensureAudio(){
   if(ctx){ if(ctx.state==="suspended") ctx.resume(); return; }
   ctx = new (window.AudioContext||window.webkitAudioContext)({latencyHint:"interactive"});
+  if(ctx.state==="suspended") ctx.resume();   // iOS: must resume inside the user gesture
+  try{ const ub=ctx.createBuffer(1,1,ctx.sampleRate); const us=ctx.createBufferSource(); us.buffer=ub; us.connect(ctx.destination); us.start(0); }catch(e){} // iOS audio unlock
   const comp = ctx.createDynamicsCompressor();
   comp.threshold.value=-10; comp.knee.value=22; comp.ratio.value=4; comp.attack.value=0.003; comp.release.value=0.25;
   comp.connect(ctx.destination);
@@ -962,6 +964,7 @@ document.getElementById("backVol").addEventListener("input",e=>{ if(backingBus) 
 document.getElementById("loopFile").addEventListener("change",e=>{ addLoopFiles(e.target.files); e.target.value=""; });
 document.getElementById("loopUrlBtn").addEventListener("click",()=>{ const u=document.getElementById("loopUrl").value.trim(); if(u) addLoopURL(u); });
 document.getElementById("resetKnobs").addEventListener("click",resetKnobs);
+["pointerdown","touchend","keydown"].forEach(ev=>window.addEventListener(ev,()=>{ ensureAudio(); if(ctx&&ctx.state==="suspended") ctx.resume(); },{passive:true}));
 document.getElementById("iosClose").addEventListener("click",()=>{ document.getElementById("iosBanner").hidden=true; });
 document.getElementById("frameClose").addEventListener("click",()=>{ document.getElementById("frameBanner").hidden=true; });
 let EMBEDDED=false; try{ EMBEDDED=window.top!==window.self; }catch(e){ EMBEDDED=true; }
