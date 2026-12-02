@@ -532,9 +532,12 @@ function loadSampleInstrument(id){
   if(typeof Soundfont==="undefined"){ samplesBlocked=true; return; }
   sampleInst[id]={inst:null};
   setLoad("busy","loading "+cfg.name+"…");
-  Soundfont.instrument(ctx,cfg.patch,{soundfont:"FluidR3_GM",format:"mp3",destination:master})
-    .then(inst=>{ sampleInst[id].inst=inst; sampleFailCount=0; setLoad("ok","real samples"); })
-    .catch(()=>{ sampleInst[id]={inst:null,failed:true}; sampleFailCount++; if(sampleFailCount>=4){ samplesBlocked=true; setLoad("","built-in sounds"); } }); // one bad patch -> just that one falls back; many -> sandbox/offline
+  const ok=inst=>{ sampleInst[id].inst=inst; sampleFailCount=0; setLoad("ok","real samples"); };
+  const dead=()=>{ sampleInst[id]={inst:null,failed:true}; sampleFailCount++; if(sampleFailCount>=4){ samplesBlocked=true; setLoad("","built-in sounds"); } }; // one bad patch -> just that one falls back; many -> sandbox/offline
+  const primary=cfg.sf||"MusyngKite";                 // MusyngKite = rich multisampled real instruments
+  Soundfont.instrument(ctx,cfg.patch,{soundfont:primary,format:"mp3",destination:master})
+    .then(ok)
+    .catch(()=>Soundfont.instrument(ctx,cfg.patch,{soundfont:"FluidR3_GM",format:"mp3",destination:master}).then(ok).catch(dead)); // retry lighter font before giving up
 }
 function preloadInstruments(){
   if(samplesBlocked) return;
