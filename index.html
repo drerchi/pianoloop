@@ -221,7 +221,7 @@ kbd{font-family:"JetBrains Mono",monospace; background:var(--surface-2); border:
 </section>
 
 <details class="card fold">
-  <summary>Backing<span class="fold-hint">chords · bass · drums</span></summary>
+  <summary>Backing<span class="fold-hint">real tracks · by genre</span></summary>
   <div class="fold-body">
     <div id="beatChips" class="beat-groups"></div>
     <div class="chip-row" style="margin-top:12px; gap:16px">
@@ -676,73 +676,42 @@ function clearLoop(){ if(L.timer) clearInterval(L.timer); L.timer=null; L.notes=
   Object.values(liveVoices).flat().forEach(h=>{try{h.release(ctx?ctx.currentTime:0);}catch(e){}}); render(); }
 
 /* ============================ BACKING ============================ */
-const CHORDS={maj:[0,4,7],min:[0,3,7],maj7:[0,4,7,11],min7:[0,3,7,10],dom7:[0,4,7,10],six:[0,4,7,9],add9:[0,4,7,14],min9:[0,3,7,10,14],maj9:[0,4,7,11,14]};
-function chordNotes(root,type){ return (CHORDS[type]||CHORDS.maj).map(i=>root+i); }
-function P(s){ return s.split("").map(c=>(c!=="."&&c!==" ")?1:0); }
-function B(s){ const M={".":null,R:0,"5":7,"8":12,"3":4,"7":10,l:-12,L:-5}; return s.split("").map(c=>M[c]); }
-function C(r,t){ return {r,t}; }
-const STYLES={
-  Pop:{cat:"Pop & Rock",bpm:104,chInst:"rhodes",bsInst:"bass",chordDur:1,prog:[C(48,"maj"),C(55,"maj"),C(57,"min"),C(53,"maj")],k:P("x.......x......."),s:P("....x.......x..."),h:P("x.x.x.x.x.x.x.x."),chord:P("x...x...x...x..."),bass:B("R...5...R...5...")},
-  Rock:{cat:"Pop & Rock",bpm:120,chInst:"overdrive",bsInst:"bass",chordDur:1,prog:[C(48,"maj"),C(55,"maj"),C(53,"maj"),C(48,"maj")],k:P("x.....x.x......."),s:P("....x.......x..."),h:P("x.x.x.x.x.x.x.x."),chord:P("x...x...x...x..."),bass:B("R.8.R.8.R.8.R.8.")},
-  Funk:{cat:"Pop & Rock",bpm:108,chInst:"clav",bsInst:"bass",chordDur:0.35,prog:[C(52,"min7"),C(57,"dom7")],k:P("x..x..x...x..x.."),s:P("....x.......x..."),h:P("xxxxxxxxxxxxxxxx"),chord:P("..x..x....x..x.."),bass:B("R..R..5...R..R..")},
-  Disco:{cat:"Pop & Rock",bpm:120,chInst:"strings",bsInst:"bass",chordDur:0.5,prog:[C(57,"min"),C(50,"min"),C(55,"maj"),C(48,"maj")],k:P("x...x...x...x..."),s:P("....x.......x..."),oh:P("..x...x...x...x."),h:P("x.x.x.x.x.x.x.x."),chord:P("..x...x...x...x."),bass:B("R.8.R.8.R.8.R.8.")},
-  Ballad:{cat:"Pop & Rock",bpm:72,chInst:"pad",bsInst:"sub",chordDur:4,bassLen:6,prog:[C(48,"maj7"),C(55,"maj"),C(57,"min7"),C(53,"maj7")],k:P("x.......x......."),s:P("....x.......x..."),h:P("x...x...x...x..."),chord:P("x..............."),bass:B("R.......5.......")},
-  "R&B":{cat:"Pop & Rock",bpm:88,chInst:"rhodes",bsInst:"bass",chordDur:2,prog:[C(48,"maj7"),C(52,"min7"),C(53,"maj7"),C(55,"dom7")],k:P("x....x..x......."),s:P("....x.......x..."),h:P("x.x.x.x.x.x.x.x."),chord:P("x.......x......."),bass:B("R.....5.R.......")},
-  House:{cat:"Electronic",bpm:124,chInst:"rhodes",bsInst:"sub",chordDur:0.4,bassLen:0.9,prog:[C(57,"min7"),C(53,"maj7"),C(48,"maj7"),C(55,"maj")],k:P("x...x...x...x..."),cl:P("....x.......x..."),oh:P("..x...x...x...x."),h:P("x.x.x.x.x.x.x.x."),chord:P("..x...x...x...x."),bass:B("R...R...R...R...")},
-  Techno:{cat:"Electronic",bpm:128,chInst:"hoover",bsInst:"sub",chordDur:0.3,bassLen:0.5,prog:[C(57,"min")],k:P("x...x...x...x..."),oh:P("..x...x...x...x."),h:P("xxxxxxxxxxxxxxxx"),chord:P("........x......."),bass:B("R.R.R.R.R.R.R.R.")},
-  Trance:{cat:"Electronic",bpm:138,chInst:"supersaw",bsInst:"sub",chordDur:0.9,bassLen:0.5,prog:[C(57,"min"),C(53,"maj"),C(48,"maj"),C(55,"maj")],k:P("x...x...x...x..."),oh:P("..x...x...x...x."),h:P("x.x.x.x.x.x.x.x."),chord:P("x...x...x...x..."),bass:B("R.R.R.R.R.R.R.R.")},
-  Dubstep:{cat:"Electronic",bpm:140,chInst:"choir",bsInst:"wobble",chordDur:4,bassLen:4,prog:[C(48,"min"),C(51,"maj"),C(58,"maj"),C(56,"maj")],k:P("x.........x....."),s:P("........x......."),h:P("x.x.x.x.x.x.x.x."),chord:P("x..............."),bass:B("R...R...R...R...")},
-  "Drum & Bass":{cat:"Electronic",bpm:174,chInst:"pad",bsInst:"reese",chordDur:2,bassLen:4,prog:[C(57,"min"),C(53,"maj"),C(48,"maj"),C(55,"maj")],k:P("x......x..x....."),s:P("....x.......x..."),h:P("xxxxxxxxxxxxxxxx"),chord:P("x..............."),bass:B("R.......R.......")},
-  "Future Bass":{cat:"Electronic",bpm:150,chInst:"future",bsInst:"sub",chordDur:0.5,chVel:72,bassLen:0.9,prog:[C(53,"add9"),C(55,"add9"),C(57,"min9"),C(50,"min9")],k:P("x...x...x...x..."),s:P("....x.......x..."),h:P("x.x.x.x.x.x.x.x."),chord:P("x.x.x.x.x.x.x.x."),bass:B("R...R...R...R...")},
-  "Boom Bap":{cat:"Hip-Hop",bpm:90,swing:0.18,chInst:"rhodes",bsInst:"bass",chordDur:2,prog:[C(50,"min7"),C(55,"dom7")],k:P("x.....x.x......."),s:P("....x.......x..."),h:P("x.x.x.x.x.x.x.x."),chord:P("x.......x......."),bass:B("R.......5.......")},
-  Trap:{cat:"Hip-Hop",bpm:140,chInst:"choir",bsInst:"sub",chordDur:4,bassLen:3,prog:[C(48,"min"),C(56,"maj"),C(51,"maj"),C(58,"maj")],k:P("x.....x....x...."),s:P("........x......."),h:P("x.x.xxx.x.x.xxx."),chord:P("x..............."),bass:B("R.......R..R....")},
-  "Lo-Fi":{cat:"Hip-Hop",bpm:82,swing:0.2,chInst:"rhodes",bsInst:"bass",chordDur:2,prog:[C(48,"maj7"),C(57,"min7"),C(50,"min7"),C(55,"dom7")],k:P("x.......x......."),s:P("....x.......x..."),h:P("x.x.x.x.x.x.x.x."),chord:P("x.......x......."),bass:B("R.......R.......")},
-  Reggaeton:{cat:"Latin",bpm:94,chInst:"dembowpluck",bsInst:"regbass",chordDur:0.5,bassLen:1,prog:[C(57,"min"),C(53,"maj"),C(48,"maj"),C(55,"maj")],k:P("x.......x......."),s:P("...x..x....x..x."),h:P("x.x.x.x.x.x.x.x."),chord:P("x...x...x...x..."),bass:B("R...R...R...R...")},
-  "Bossa Nova":{cat:"Latin",bpm:130,swing:0.1,chInst:"nylon",bsInst:"acbass",chordDur:0.5,prog:[C(50,"min7"),C(55,"dom7"),C(48,"maj7"),C(57,"dom7")],k:P("x..x..x.x..x..x."),rm:P("x..x..x...x.x..."),sh:P("x.x.x.x.x.x.x.x."),chord:P("..x..x....x..x.."),bass:B("R.....5.R.....5.")},
-  Salsa:{cat:"Latin",bpm:180,chInst:"bright",bsInst:"acbass",chordDur:0.3,prog:[C(50,"min7"),C(55,"dom7"),C(48,"maj7"),C(48,"maj7")],cg:P("x.xx.x.xx.xx.x.x"),rm:P("..x.x...x..x..x."),sh:P("x.x.x.x.x.x.x.x."),chord:P("x.x.x.x.x.x.x.x."),bass:B("..R...5...R...5.")},
-  Cumbia:{cat:"Latin",bpm:95,chInst:"accordion",bsInst:"acbass",chordDur:0.4,prog:[C(48,"maj"),C(55,"dom7")],k:P("x...x...x...x..."),cg:P("....x.......x..."),sh:P("..x...x...x...x."),chord:P("..x...x...x...x."),bass:B("R...5...R...5...")},
-  Bachata:{cat:"Latin",bpm:128,chInst:"nylon",bsInst:"acbass",chordDur:0.3,prog:[C(57,"min"),C(53,"maj"),C(48,"maj"),C(52,"maj")],k:P("x...x...x...x..."),sh:P("xxxxxxxxxxxxxxxx"),rm:P("...x...x...x...x"),chord:P("x.x.x.x.x.x.x.x."),bass:B("R...R...R...5...")},
-  "Latin Pop":{cat:"Latin",bpm:100,chInst:"bright",bsInst:"bass",chordDur:0.6,prog:[C(48,"maj"),C(55,"maj"),C(57,"min"),C(53,"maj")],k:P("x..x..x...x..x.."),rm:P("..x..x....x..x.."),sh:P("x.x.x.x.x.x.x.x."),chord:P("x...x...x...x..."),bass:B("R..R..5...R..R..")},
-  "Jazz Swing":{cat:"Jazz & World",bpm:120,swing:0.3,chInst:"rhodes",bsInst:"acbass",chordDur:1,prog:[C(50,"min7"),C(55,"dom7"),C(48,"maj7"),C(57,"dom7")],k:P("x.......x......."),rm:P("....x.......x..."),h:P("x.xx.xx.x.xx.xx."),chord:P("x....x....x....x"),bass:B("R...5...R...5...")},
-  Afrobeat:{cat:"Jazz & World",bpm:110,chInst:"clav",bsInst:"bass",chordDur:0.4,prog:[C(52,"min7"),C(57,"dom7")],k:P("x..x..x...x..x.."),cg:P("x.xx.x.xx.xx.x.x"),sh:P("x.x.x.x.x.x.x.x."),chord:P("..x..x....x..x.."),bass:B("R..R..5...R..R..")},
-  Reggae:{cat:"Jazz & World",bpm:76,chInst:"organ",bsInst:"bass",chordDur:0.4,prog:[C(48,"maj"),C(55,"maj"),C(57,"min"),C(53,"maj")],k:P("........x......."),rm:P("........x......."),h:P("x.x.x.x.x.x.x.x."),oh:P("..x...x...x...x."),chord:P("..x...x...x...x."),bass:B("R.......5.......")},
-  Balkan:{cat:"Jazz & World",bpm:146,chInst:"brasssec",bsInst:"tuba",chordDur:0.3,prog:[C(57,"min"),C(52,"maj"),C(53,"maj"),C(55,"maj")],k:P("x...x...x...x..."),s:P("..x...x...x...x."),h:P("x.x.x.x.x.x.x.x."),chord:P("..x...x...x...x."),bass:B("R...5...R...5...")}
-};
-Object.assign(STYLES,{
-  Merengue:{cat:"Latin",bpm:138,chInst:"accordion",bsInst:"acbass",chordDur:0.3,prog:[C(48,"maj"),C(55,"dom7")],k:P("x.x.x.x.x.x.x.x."),s:P("....x.......x..."),sh:P("xxxxxxxxxxxxxxxx"),chord:P("x.x.x.x.x.x.x.x."),bass:B("R.5.R.5.R.5.R.5.")},
-  Mambo:{cat:"Latin",bpm:184,chInst:"brasssec",bsInst:"acbass",chordDur:0.25,prog:[C(50,"min7"),C(55,"dom7"),C(48,"maj7"),C(48,"maj7")],cg:P("x.xx.x.xx.xx.x.x"),rm:P("..x.x...x..x..x."),sh:P("x.x.x.x.x.x.x.x."),chord:P("x...x...x...x..."),bass:B("..R...5...R...5.")},
-  "Son Montuno":{cat:"Latin",bpm:160,chInst:"bright",bsInst:"acbass",chordDur:0.3,prog:[C(50,"min7"),C(55,"dom7"),C(48,"maj7"),C(48,"maj7")],cg:P("x.xx.x.xx.xx.x.x"),rm:P("x..x..x...x.x..."),chord:P("x.x.x.x.x.x.x.x."),bass:B("..R...5...R...5.")},
-  Tango:{cat:"Latin",bpm:116,chInst:"tango",bsInst:"acbass",chordDur:0.35,prog:[C(57,"min"),C(52,"dom7"),C(57,"min"),C(53,"maj")],k:P("x...x...x...x..."),rm:P("x...x...x...x..."),chord:P("x..x..x.x..x..x."),bass:B("R...5...R...5...")},
-  Bolero:{cat:"Latin",bpm:80,chInst:"nylon",bsInst:"acbass",chordDur:1,prog:[C(48,"maj7"),C(57,"min7"),C(50,"min7"),C(55,"dom7")],k:P("x.......x......."),rm:P("....x.......x..."),sh:P("x.x.x.x.x.x.x.x."),chord:P("x...x...x...x..."),bass:B("R.......5.......")},
-  Samba:{cat:"Latin",bpm:100,chInst:"nylon",bsInst:"acbass",chordDur:0.4,prog:[C(50,"min7"),C(55,"dom7"),C(48,"maj7"),C(48,"maj7")],k:P("x..x..x.x..x..x."),rm:P("x.x.x.x.x.x.x.x."),sh:P("xxxxxxxxxxxxxxxx"),chord:P("..x..x....x..x.."),bass:B("R...5...R...5...")},
-  Flamenco:{cat:"Jazz & World",bpm:120,chInst:"nylon",bsInst:"acbass",chordDur:0.3,prog:[C(57,"min"),C(55,"maj"),C(53,"maj"),C(52,"maj")],k:P("x...x...x...x..."),cl:P("..x..x....x..x.."),chord:P("x.x.x.x.x.x.x.x."),bass:B("R...R...R...R...")},
-  Cocek:{cat:"Jazz & World",bpm:140,chInst:"brasssec",bsInst:"tuba",chordDur:0.25,prog:[C(57,"min"),C(56,"maj"),C(57,"min"),C(52,"maj")],k:P("x...x...x...x..."),s:P("..x...x...x...x."),h:P("x.x.x.x.x.x.x.x."),chord:P("..x...x...x...x."),bass:B("R...5...R...5...")},
-  Klezmer:{cat:"Jazz & World",bpm:128,chInst:"clarinet",bsInst:"acbass",chordDur:0.3,prog:[C(57,"min"),C(52,"dom7"),C(57,"min"),C(55,"dom7")],k:P("x...x...x...x..."),rm:P("..x...x...x...x."),chord:P("x.x.x.x.x.x.x.x."),bass:B("R...5...R...5...")},
-  "Big Band":{cat:"Jazz & World",bpm:130,swing:0.3,chInst:"brasssec",bsInst:"acbass",chordDur:0.4,prog:[C(50,"min7"),C(55,"dom7"),C(48,"maj7"),C(57,"dom7")],k:P("x.......x......."),rm:P("....x.......x..."),h:P("x.xx.xx.x.xx.xx."),chord:P("x..x..x.x..x..x."),bass:B("R...5...R...5...")},
-  Blues:{cat:"Blues & Country",bpm:84,swing:0.3,chInst:"rhodes",bsInst:"bass",chordDur:1,prog:[C(48,"dom7"),C(48,"dom7"),C(53,"dom7"),C(48,"dom7")],k:P("x.......x......."),s:P("....x.......x..."),h:P("x.xx.xx.x.xx.xx."),chord:P("x.......x......."),bass:B("R.8.5.8.R.8.5.8.")},
-  Gospel:{cat:"Blues & Country",bpm:88,chInst:"organ",bsInst:"bass",chordDur:0.5,prog:[C(48,"maj"),C(53,"maj"),C(48,"maj"),C(55,"dom7")],k:P("x...x...x...x..."),s:P("....x.......x..."),h:P("x.x.x.x.x.x.x.x."),chord:P("x.x.x.x.x.x.x.x."),bass:B("R...5...R...5...")},
-  Country:{cat:"Blues & Country",bpm:112,chInst:"steel",bsInst:"acbass",chordDur:0.5,prog:[C(48,"maj"),C(48,"maj"),C(55,"maj"),C(55,"maj")],k:P("x...x...x...x..."),s:P("....x.......x..."),h:P("x.x.x.x.x.x.x.x."),chord:P("..x...x...x...x."),bass:B("R...5...R...5...")},
-  Amapiano:{cat:"Afro & Island",bpm:112,chInst:"bright",bsInst:"sub",chordDur:0.5,bassLen:2,prog:[C(53,"maj7"),C(52,"min7"),C(57,"min7"),C(55,"dom7")],k:P("x..x..x...x..x.."),sh:P("..x...x...x...x."),rm:P("....x.......x..."),chord:P("x.......x......."),bass:B("R.......R.......")},
-  Soca:{cat:"Afro & Island",bpm:118,chInst:"brasssec",bsInst:"acbass",chordDur:0.3,prog:[C(48,"maj"),C(55,"maj"),C(57,"min"),C(53,"maj")],k:P("x...x...x...x..."),s:P("....x.......x..."),sh:P("xxxxxxxxxxxxxxxx"),chord:P("x.x.x.x.x.x.x.x."),bass:B("R.5.R.5.R.5.R.5.")},
-  Dancehall:{cat:"Afro & Island",bpm:100,chInst:"pluck",bsInst:"sub",chordDur:0.4,prog:[C(57,"min"),C(53,"maj"),C(48,"maj"),C(55,"maj")],k:P("x.....x.x.....x."),s:P("....x.......x..."),h:P("x.x.x.x.x.x.x.x."),chord:P("x...x...x...x..."),bass:B("R...R...R...R...")},
-  Ska:{cat:"Afro & Island",bpm:150,chInst:"organ",bsInst:"acbass",chordDur:0.2,prog:[C(48,"maj"),C(53,"maj"),C(55,"maj"),C(48,"maj")],k:P("....x.......x..."),s:P("....x.......x..."),chord:P("..x...x...x...x."),bass:B("R.5.8.5.R.5.8.5.")}
-});
-const BEAT_CATS=["Pop & Rock","Electronic","Hip-Hop","Latin","Afro & Island","Jazz & World","Blues & Country"];
-let beatName=null, beatG=0, beatNext=0, beatTimer=null, bpm=96;
-function toggleBeat(name){ ensureAudio(); if(beatName===name){ stopBeat(); return; }
-  stopLoop();
-  beatName=name; beatG=0; beatNext=ctx.currentTime+0.08; const st=STYLES[name];
-  loadSampleInstrument(st.chInst); loadSampleInstrument(st.bsInst);
-  if(st.bpm){ bpm=st.bpm; const bs=document.getElementById("bpm"); bs.value=Math.min(+bs.max,Math.max(+bs.min,bpm)); document.getElementById("bpmVal").textContent=bpm; }
-  if(!beatTimer) beatTimer=setInterval(beatSched,25); renderBeats(); }
-function stopBeat(){ beatName=null; if(beatTimer){clearInterval(beatTimer);beatTimer=null;} renderBeats(); }
+let bpm=96;
+const BACKING_CATS=["Cumbia","Arabic & Middle Eastern","Gypsy Jazz","Blues","Reggae","Latin Rock","World"];
+const BACKINGS=[
+  {g:"Cumbia",name:"Cumbia Yaguar\u00fa \u00b7 90",file:"cumbia_yaguaru"},
+  {g:"Cumbia",name:"Cumbia (Am) \u00b7 90",file:"cumbia_am"},
+  {g:"Cumbia",name:"Cumbia Norte\u00f1a \u00b7 90",file:"cumbia_nortena"},
+  {g:"Cumbia",name:"Cumbia Percussion \u00b7 100",file:"cumbia_perc"},
+  {g:"Cumbia",name:"Supermerk2 \u2014 Hangover",file:"cumbia_supermerk2"},
+  {g:"Arabic & Middle Eastern",name:"Indian / Arabic (D)",file:"arabic_indian"},
+  {g:"Arabic & Middle Eastern",name:"Maqsum (C) \u00b7 128",file:"arabic_maqsum"},
+  {g:"Arabic & Middle Eastern",name:"\u00c7iftetelli (D) \u00b7 156",file:"arabic_ciftetelli"},
+  {g:"Arabic & Middle Eastern",name:"Malfuf \u00b7 90",file:"arabic_malfuf"},
+  {g:"Gypsy Jazz",name:"Gypsy Jazz (Em)",file:"gypsy_em"},
+  {g:"Gypsy Jazz",name:"Minor Swing \u00b7 160",file:"gypsy_minorswing"},
+  {g:"Blues",name:"Slow Blues (Am)",file:"blues_slow"},
+  {g:"Reggae",name:"Reggae (Am) \u00b7 78",file:"reggae_am"},
+  {g:"Latin Rock",name:"Santana Style (Am)",file:"latinrock_santana"},
+  {g:"World",name:"Tabla & Conga \u00b7 100",file:"world_tabla_conga"}
+];
+const backingBuf={}; let playingBacking=null;
+function toggleBacking(i){ ensureAudio();
+  if(playingBacking===i && loopSource){ stopLoop(); return; }
+  stopAllBacking();
+  const b=BACKINGS[i];
+  const go=buf=>{ const s=ctx.createBufferSource(); s.buffer=buf; s.loop=true; s.connect(backingBus); s.start(); loopSource=s; playingBacking=i; renderBeats(); renderLoopsAll(); };
+  if(backingBuf[b.file]) return go(backingBuf[b.file]);
+  toast("Loading "+b.name+"\u2026");
+  fetch("backings/"+b.file+".mp3").then(r=>{ if(!r.ok) throw 0; return r.arrayBuffer(); }).then(ab=>decodeAB(ab)).then(buf=>{ backingBuf[b.file]=buf; go(buf); }).catch(()=>toast("Couldn't load "+b.name+" \u2014 hosted page only."));
+}
 
 /* ---- user loops (embed real audio by file or URL) ---- */
 const userLoops=[]; let loopSource=null, playingLoop=null, playingBuiltin=null;
 const BUILTIN_LOOPS=[{name:"Chill",file:"chill"},{name:"Upbeat",file:"upbeat"},{name:"Groove",file:"groove"}];
 const builtinBuf={};
-function stopLoop(){ if(loopSource){ try{loopSource.stop();}catch(e){} loopSource=null; } playingLoop=null; playingBuiltin=null; renderLoopsAll(); }
-function stopAllBacking(){ stopBeat(); stopLoop(); }
+function stopLoop(){ if(loopSource){ try{loopSource.stop();}catch(e){} loopSource=null; } playingLoop=null; playingBuiltin=null; playingBacking=null; renderLoopsAll(); renderBeats(); }
+function stopAllBacking(){ stopLoop(); }
 function playBuiltin(i){ ensureAudio(); if(playingBuiltin===i && loopSource){ stopLoop(); return; } stopAllBacking();
   const b=BUILTIN_LOOPS[i];
   const go=buf=>{ const s=ctx.createBufferSource(); s.buffer=buf; s.loop=true; s.connect(backingBus); s.start(); loopSource=s; playingBuiltin=i; renderLoopsAll(); renderBeats(); };
@@ -767,15 +736,7 @@ function renderLoops(){ const wrap=document.getElementById("loopChips"); if(!wra
     const c=document.createElement("button"); c.className="chip"+(playingLoop===i?" on":""); c.textContent=(playingLoop===i?"◼ ":"▶ ")+l.name; c.addEventListener("click",()=>playLoop(i));
     const x=document.createElement("button"); x.className="chip"; x.style.padding="9px 11px"; x.textContent="✕"; x.addEventListener("click",ev=>{ev.stopPropagation();removeLoop(i);});
     g.appendChild(c); g.appendChild(x); wrap.appendChild(g); }); }
-function beatSched(){ if(!beatName) return; const st=STYLES[beatName], spb=(60/bpm)/4, total=st.prog.length*16;
-  while(beatNext<ctx.currentTime+0.14){ const sw=(st.swing&&(beatG%2===1))?spb*st.swing:0; playStep(st,beatG,beatNext+sw); beatNext+=spb; beatG=(beatG+1)%total; } }
-function playStep(st,g,t){ const s=g%16, bar=Math.floor(g/16)%st.prog.length, spb=(60/bpm)/4;
-  if(st.k&&st.k[s]) kick(t); if(st.s&&st.s[s]) snare(t); if(st.cl&&st.cl[s]) clap(t);
-  if(st.h&&st.h[s]) hat(t,!!(st.oh&&st.oh[s])); if(st.oh&&st.oh[s]&&!(st.h&&st.h[s])) hat(t,true);
-  if(st.rm&&st.rm[s]) rim(t); if(st.sh&&st.sh[s]) shaker(t); if(st.cg&&st.cg[s]) conga(t,s%4<2);
-  const ch=st.prog[bar];
-  if(st.chord&&st.chord[s]){ const dur=(st.chordDur||1)*(60/bpm); chordNotes(ch.r,ch.t).forEach(n=>voiceTrigger(st.chInst,n,st.chVel||66,t,t+dur,backingBus)); }
-  if(st.bass){ const bo=st.bass[s]; if(bo!=null) voiceTrigger(st.bsInst,ch.r-12+bo,102,t,t+spb*(st.bassLen||1.5),backingBus); } }
+/* backing is now real MP3 tracks; see toggleBacking */
 
 /* ---- metronome ---- */
 let metroOn=false, metroNext=0, metroTimer=null, metroBeat=0;
@@ -917,11 +878,11 @@ function tick(){ if(ctx){ const ph=phaseNow(), len=L.length;
     else if(L.state==="defining"){ document.getElementById("loopTime").textContent=ph.toFixed(1)+"s"; document.getElementById("ringFg").style.strokeDashoffset=CIRC*(1-(ph%4)/4); }
     else { document.getElementById("ringFg").style.strokeDashoffset=CIRC; document.getElementById("loopTime").textContent="0.0s"; } }
   requestAnimationFrame(tick); }
-function renderBeats(){ const wrap=document.getElementById("beatChips"); wrap.innerHTML="";
-  BEAT_CATS.forEach(cat=>{ const names=Object.keys(STYLES).filter(n=>STYLES[n].cat===cat); if(!names.length) return;
+function renderBeats(){ const wrap=document.getElementById("beatChips"); if(!wrap) return; wrap.innerHTML="";
+  BACKING_CATS.forEach(cat=>{ const items=BACKINGS.map((b,i)=>({b,i})).filter(o=>o.b.g===cat); if(!items.length) return;
     const h=document.createElement("div"); h.className="beat-cat"; h.textContent=cat; wrap.appendChild(h);
     const row=document.createElement("div"); row.className="chip-row";
-    names.forEach(name=>{ const c=document.createElement("button"); c.className="chip"+(beatName===name?" on":""); c.textContent=(beatName===name?"◼ ":"▶ ")+name; c.addEventListener("click",()=>toggleBeat(name)); row.appendChild(c); });
+    items.forEach(({b,i})=>{ const c=document.createElement("button"); c.className="chip"+(playingBacking===i?" on":""); c.textContent=(playingBacking===i?"\u25fc ":"\u25b6 ")+b.name; c.addEventListener("click",()=>toggleBacking(i)); row.appendChild(c); });
     wrap.appendChild(row); }); }
 
 /* ---- keyboard ---- */
