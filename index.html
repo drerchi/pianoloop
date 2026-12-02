@@ -216,9 +216,12 @@ kbd{font-family:"JetBrains Mono",monospace; background:var(--surface-2); border:
 
 <section class="card">
   <div class="sec-title">
-    <h2>Your loops</h2>
-    <span class="hint">Embed real audio you have the rights to — it loops under your playing.</span>
+    <h2>Loops</h2>
+    <span class="hint">Real CC0 loops, or embed your own by file / URL.</span>
   </div>
+  <div class="beat-cat" style="margin-bottom:8px">CC0 library (Abstraction)</div>
+  <div class="chip-row" id="builtinChips" style="margin-bottom:14px"></div>
+  <div class="beat-cat" style="margin-bottom:8px">Your own</div>
   <div class="chip-row" style="margin-bottom:10px">
     <label class="btn" style="cursor:pointer">＋ Add files<input id="loopFile" type="file" accept="audio/*" multiple hidden></label>
     <input id="loopUrl" type="url" placeholder="Paste a direct audio URL (e.g. GitHub raw)" style="flex:1;min-width:150px;background:var(--surface-2);color:var(--fg);border:1px solid var(--line);border-radius:11px;padding:9px 12px;font-size:13px">
@@ -268,7 +271,7 @@ function ensureAudio(){
   backingBus = ctx.createGain(); backingBus.gain.value=0.8; backingBus.connect(master);
   const conv = ctx.createConvolver(); conv.buffer = makeImpulse(2.4,2.6);
   reverbGain = ctx.createGain(); reverbGain.gain.value=0.22; reverbGain.connect(conv); conv.connect(master);
-  drumBus = ctx.createGain(); drumBus.gain.value=0.95; drumBus.connect(backingBus);
+  drumBus = ctx.createGain(); drumBus.gain.value=1.15; drumBus.connect(backingBus);
   const len = ctx.sampleRate*2; noiseBuffer = ctx.createBuffer(1,len,ctx.sampleRate);
   const nd = noiseBuffer.getChannelData(0);
   for(let i=0;i<len;i++) nd[i]=Math.random()*2-1;
@@ -415,6 +418,10 @@ INSTRUMENTS.prophet={name:"Prophet Saw",grp:"Classic Synth",color:"#4f7bff",fb:"
 INSTRUMENTS.acidlead={name:"Acid Lead",grp:"Classic Synth",color:"#00c0ff",fb:"acidlead",sustain:true,gain:0.24,partials:[{type:"sawtooth",gain:0.9}],env:{a:0.003,d:0.2,s:0.5,r:0.2},filter:{base:500,env:4000,q:7},verb:0.18};
 INSTRUMENTS.obpad={name:"OB Pad",grp:"Classic Synth",color:"#8f7ad0",fb:"obpad",sustain:true,gain:0.22,partials:[{type:"sawtooth",gain:0.6,detune:-7},{type:"sawtooth",gain:0.6,detune:7},{type:"square",gain:0.2}],env:{a:0.3,d:0.8,s:0.8,r:0.9},filter:{base:800,env:1800,q:1},verb:0.42};
 INSTRUMENTS.jupsub={name:"808 Sub",grp:"Classic Synth",color:"#1f9a52",fb:"jupsub",gain:0.5,partials:[{type:"sine",gain:1},{type:"triangle",gain:0.15,ratio:2}],env:{a:0.01,d:0.4,s:0.85,r:0.3},filter:{base:200,env:300,q:0.6},verb:0};
+/* playable real 808 drum kit (keys trigger drums) */
+INSTRUMENTS.drumkit={name:"Drum Kit (808)",grp:"Drums",color:"#e0683b",drum:true};
+/* Duduk: reedy breathy double-reed (synth, with vibrato) — no free real duduk sample found to embed */
+INSTRUMENTS.duduk={name:"Duduk",grp:"Winds",color:"#c98a5a",fb:"duduk",sustain:true,gain:0.3,partials:[{type:"sawtooth",gain:0.4},{type:"triangle",gain:0.75},{type:"sine",gain:0.3,ratio:2}],env:{a:0.09,d:0.2,s:0.9,r:0.3},filter:{type:"lowpass",base:820,env:650,q:2.4},verb:0.36,pvib:{rate:5.2,depth:9}};
 
 /* ---- sample loading (soundfont-player, FluidR3 GM) ---- */
 const sampleInst = Object.create(null);
@@ -441,6 +448,7 @@ function preloadInstruments(){
 /* ---- unified voice trigger (sample → synth fallback) ---- */
 function voiceTrigger(instId, midi, vel, startTime, stopTime, dest){
   const cfg=INSTRUMENTS[instId]||INSTRUMENTS.grand;
+  if(cfg.drum){ drumHit(midi,startTime); return {release(){}}; }
   const held = stopTime==null;   // live key held; one-shot samples can't sustain, so synth takes over
   if(cfg.patch && !samplesBlocked && !(held && cfg.sustain)){
     const entry=sampleInst[instId];
@@ -473,6 +481,9 @@ function synthVoice(instId, midi, vel, startTime, stopTime, dest){
   let lfo=null;
   if(cfg.lfo){ lfo=ctx.createOscillator(); lfo.type=cfg.lfo.type||"sine"; let rate=cfg.lfo.rate||5; if(cfg.lfo.sync) rate=(bpm/60)*cfg.lfo.sync;
     lfo.frequency.value=rate; const la=ctx.createGain(); la.gain.value=cfg.lfo.depth||600; lfo.connect(la); la.connect(filt.frequency); lfo.start(startTime); }
+  let pvib=null;
+  if(cfg.pvib){ pvib=ctx.createOscillator(); pvib.frequency.value=cfg.pvib.rate||5; const pg=ctx.createGain(); pg.gain.value=cfg.pvib.depth||6;
+    pvib.connect(pg); oscs.forEach(o=>pg.connect(o.detune)); pvib.start(startTime); }
   const peak=v*cfg.gain, e=cfg.env, t0=startTime;
   amp.gain.setValueAtTime(0.0001,t0); amp.gain.linearRampToValueAtTime(peak,t0+e.a);
   amp.gain.exponentialRampToValueAtTime(Math.max(peak*e.s,0.0001),t0+e.a+e.d);
@@ -482,7 +493,7 @@ function synthVoice(instId, midi, vel, startTime, stopTime, dest){
   function release(t){ if(stopped)return; t=Math.max(t,ctx.currentTime);
     try{ amp.gain.cancelAndHoldAtTime(t); }catch(err){ try{amp.gain.cancelScheduledValues(t);}catch(e){} }
     amp.gain.setTargetAtTime(0.0001,t,Math.max(e.r/4,0.02));
-    const end=t+e.r+0.12; oscs.forEach(o=>{try{o.stop(end);}catch(e){}}); if(lfo){try{lfo.stop(end);}catch(e){}} stopped=true; }
+    const end=t+e.r+0.12; oscs.forEach(o=>{try{o.stop(end);}catch(e){}}); if(lfo){try{lfo.stop(end);}catch(e){}} if(pvib){try{pvib.stop(end);}catch(e){}} stopped=true; }
   if(stopTime!=null) release(stopTime);
   return {release};
 }
@@ -518,6 +529,10 @@ function synthRim(t){ const o=ctx.createOscillator(),g=ctx.createGain(); o.type=
   g2.gain.setValueAtTime(0.25,t); g2.gain.exponentialRampToValueAtTime(0.001,t+0.03); n.connect(f); f.connect(g2); g2.connect(drumBus); n.start(t); n.stop(t+0.04); }
 function synthShaker(t){ const n=noiseSrc(),f=ctx.createBiquadFilter(),g=ctx.createGain(); f.type="highpass"; f.frequency.value=6000;
   g.gain.setValueAtTime(0.16,t); g.gain.exponentialRampToValueAtTime(0.001,t+0.06); n.connect(f); f.connect(g); g.connect(drumBus); n.start(t); n.stop(t+0.08); }
+/* playable drum kit: keyboard pitch-class -> 808 drum */
+const DRUM_MAP={0:["kick",1.1],1:["rim",0.8],2:["snare",0.95],3:["clave",0.8],4:["hatc",0.6],5:["hato",0.6],6:["shaker",0.7],7:["clap",0.8],8:["cowbell",0.7],9:["congah",0.85],10:["congal",0.85],11:["congal",0.85]};
+const DRUM_SYNTH={kick:t=>synthKick(t),snare:t=>synthSnare(t),hatc:t=>synthHat(t,false),hato:t=>synthHat(t,true),clap:t=>synthClap(t),congah:t=>synthConga(t,true),congal:t=>synthConga(t,false),rim:t=>synthRim(t),clave:t=>synthRim(t),shaker:t=>synthShaker(t),cowbell:t=>synthRim(t)};
+function drumHit(midi,t){ const m=DRUM_MAP[((midi%12)+12)%12]; if(!m) return; if(!playSample(m[0],t,m[1])) (DRUM_SYNTH[m[0]]||DRUM_SYNTH.rim)(t); }
 
 /* ============================ STATE ============================ */
 const liveVoices={};
@@ -607,9 +622,17 @@ function toggleBeat(name){ ensureAudio(); if(beatName===name){ stopBeat(); retur
 function stopBeat(){ beatName=null; if(beatTimer){clearInterval(beatTimer);beatTimer=null;} renderBeats(); }
 
 /* ---- user loops (embed real audio by file or URL) ---- */
-const userLoops=[]; let loopSource=null, playingLoop=null;
-function stopLoop(){ if(loopSource){ try{loopSource.stop();}catch(e){} loopSource=null; } playingLoop=null; renderLoops(); }
+const userLoops=[]; let loopSource=null, playingLoop=null, playingBuiltin=null;
+const BUILTIN_LOOPS=[{name:"Chill",file:"chill"},{name:"Upbeat",file:"upbeat"},{name:"Groove",file:"groove"}];
+const builtinBuf={};
+function stopLoop(){ if(loopSource){ try{loopSource.stop();}catch(e){} loopSource=null; } playingLoop=null; playingBuiltin=null; renderLoopsAll(); }
 function stopAllBacking(){ stopBeat(); stopLoop(); }
+function playBuiltin(i){ ensureAudio(); if(playingBuiltin===i && loopSource){ stopLoop(); return; } stopAllBacking();
+  const b=BUILTIN_LOOPS[i];
+  const go=buf=>{ const s=ctx.createBufferSource(); s.buffer=buf; s.loop=true; s.connect(backingBus); s.start(); loopSource=s; playingBuiltin=i; renderLoopsAll(); renderBeats(); };
+  if(builtinBuf[b.file]) return go(builtinBuf[b.file]);
+  toast("Loading "+b.name+"…");
+  fetch("loops/"+b.file+".ogg").then(r=>{ if(!r.ok) throw 0; return r.arrayBuffer(); }).then(ab=>decodeAB(ab)).then(buf=>{ builtinBuf[b.file]=buf; go(buf); }).catch(()=>toast("Couldn't load "+b.name+" — works on the hosted page.")); }
 function decodeAB(ab){ return new Promise((res,rej)=>{ ctx.decodeAudioData(ab,res,rej); }); }
 function addLoopFiles(files){ ensureAudio(); Array.from(files).forEach(f=>{
   f.arrayBuffer().then(ab=>decodeAB(ab)).then(buf=>{ userLoops.push({name:f.name.replace(/\.[^.]+$/,"").slice(0,20),buffer:buf}); renderLoops(); }).catch(()=>toast("Couldn't read "+f.name)); }); }
@@ -617,8 +640,11 @@ function addLoopURL(url){ ensureAudio(); if(!url) return; const nm=(url.split("/
   fetch(url).then(r=>{ if(!r.ok) throw 0; return r.arrayBuffer(); }).then(ab=>decodeAB(ab)).then(buf=>{ userLoops.push({name:nm,buffer:buf}); renderLoops(); toast("Added "+nm); })
     .catch(()=>toast("Couldn't load — blocked in preview, or the URL has no audio/CORS. Works on the hosted site.")); }
 function playLoop(i){ ensureAudio(); if(playingLoop===i && loopSource){ stopLoop(); return; } stopAllBacking();
-  const s=ctx.createBufferSource(); s.buffer=userLoops[i].buffer; s.loop=true; s.connect(backingBus); s.start(); loopSource=s; playingLoop=i; renderLoops(); renderBeats(); }
-function removeLoop(i){ if(playingLoop===i) stopLoop(); userLoops.splice(i,1); if(playingLoop>i) playingLoop--; renderLoops(); }
+  const s=ctx.createBufferSource(); s.buffer=userLoops[i].buffer; s.loop=true; s.connect(backingBus); s.start(); loopSource=s; playingLoop=i; renderLoopsAll(); renderBeats(); }
+function removeLoop(i){ if(playingLoop===i) stopLoop(); userLoops.splice(i,1); if(playingLoop>i) playingLoop--; renderLoopsAll(); }
+function renderLoopsAll(){ renderBuiltins(); renderLoops(); }
+function renderBuiltins(){ const wrap=document.getElementById("builtinChips"); if(!wrap) return; wrap.innerHTML="";
+  BUILTIN_LOOPS.forEach((l,i)=>{ const c=document.createElement("button"); c.className="chip"+(playingBuiltin===i?" on":""); c.textContent=(playingBuiltin===i?"◼ ":"▶ ")+l.name; c.addEventListener("click",()=>playBuiltin(i)); wrap.appendChild(c); }); }
 function renderLoops(){ const wrap=document.getElementById("loopChips"); if(!wrap) return; wrap.innerHTML="";
   if(!userLoops.length){ const e=document.createElement("span"); e.className="muted"; e.style.fontSize="12px"; e.textContent="No loops yet — add audio files or paste a direct audio URL."; wrap.appendChild(e); return; }
   userLoops.forEach((l,i)=>{ const g=document.createElement("span"); g.style.cssText="display:inline-flex;gap:4px";
@@ -704,7 +730,7 @@ function flashTransport(){ document.getElementById("primaryBtn").animate([{trans
 
 /* ============================ PADS ============================ */
 let pads=[], learnIndex=-1;
-const DEFAULT_PADS=["grand","rhodes","organ","pad","lead","bass"];
+const DEFAULT_PADS=["grand","rhodes","organ","drumkit","fingerbass","lead"];
 function loadPads(){ let saved=null; try{ saved=JSON.parse(localStorage.getItem("pianoloop_pads")||"null"); }catch(e){}
   if(saved&&Array.isArray(saved)&&saved.length===6&&saved.every(p=>INSTRUMENTS[p.inst])) pads=saved; else pads=DEFAULT_PADS.map(id=>({inst:id,note:null})); }
 function savePads(){ try{ localStorage.setItem("pianoloop_pads",JSON.stringify(pads)); }catch(e){} }
@@ -806,5 +832,5 @@ let EMBEDDED=false; try{ EMBEDDED=window.top!==window.self; }catch(e){ EMBEDDED=
 if(EMBEDDED){ document.getElementById("frameBanner").hidden=false; setStatus("Preview — host to connect",""); } else if(IS_IOS){ document.getElementById("iosBanner").hidden=false; setStatus("iOS — tap for setup",""); }
 if(samplesBlocked) setLoad("","built-in sounds");
 
-initTheme(); loadPads(); loadTransport(); renderPads(); renderTransportBind(); renderBeats(); renderLoops(); renderPiano(); render(); tick();
+initTheme(); loadPads(); loadTransport(); renderPads(); renderTransportBind(); renderBeats(); renderLoopsAll(); renderPiano(); render(); tick();
 </script>
