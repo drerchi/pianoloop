@@ -117,6 +117,13 @@ header{display:flex; flex-wrap:wrap; gap:12px 18px; align-items:center; justify-
 .knob .kbar{height:6px; background:var(--surface-3); border-radius:4px; overflow:hidden; margin:6px 0 4px}
 .knob .kbar span{display:block; height:100%; background:var(--accent-2); transition:width .08s}
 .knob .kcc{font-size:10px; color:var(--muted); font-family:"JetBrains Mono",monospace}
+details.fold{padding:0}
+details.fold>summary{list-style:none; cursor:pointer; padding:clamp(13px,3.5vw,18px); font-family:"Space Grotesk",sans-serif; font-weight:600; font-size:clamp(15px,4vw,16px); display:flex; align-items:center; gap:10px; -webkit-touch-callout:none; -webkit-user-select:none; user-select:none}
+details.fold>summary::-webkit-details-marker{display:none}
+details.fold>summary::before{content:"▸"; color:var(--muted); font-size:12px; transition:transform .15s; display:inline-block}
+details.fold[open]>summary::before{transform:rotate(90deg)}
+details.fold>summary .fold-hint{font-size:11.5px; color:var(--muted); font-weight:400; margin-left:auto}
+details.fold .fold-body{padding:0 clamp(13px,3.5vw,18px) clamp(13px,3.5vw,18px)}
 .field{display:inline-flex; align-items:center; gap:8px; font-size:12.5px; color:var(--muted)}
 input[type=range]{accent-color:var(--accent); width:min(130px,38vw)}
 .bpm-val{font-family:"JetBrains Mono",monospace; font-weight:600; color:var(--fg); min-width:54px}
@@ -213,39 +220,40 @@ kbd{font-family:"JetBrains Mono",monospace; background:var(--surface-2); border:
   <p class="note">Tap a pad to switch sound. <b>Learn</b> → press an SMK-25 pad to bind it.</p>
 </section>
 
-<section class="card">
-  <div class="sec-title">
-    <h2>Backing</h2>
-    <span class="hint">Tap to play, tap again to stop.</span>
+<details class="card fold">
+  <summary>Backing<span class="fold-hint">chords · bass · drums</span></summary>
+  <div class="fold-body">
+    <div id="beatChips" class="beat-groups"></div>
+    <div class="chip-row" style="margin-top:12px; gap:16px">
+      <label class="field">Tempo <input type="range" id="bpm" min="60" max="185" value="96"> <span class="bpm-val"><span id="bpmVal">96</span></span></label>
+      <label class="field">Level <input type="range" id="backVol" min="0" max="100" value="80"></label>
+    </div>
   </div>
-  <div id="beatChips" class="beat-groups"></div>
-  <div class="chip-row" style="margin-top:12px; gap:16px">
-    <label class="field">Tempo <input type="range" id="bpm" min="60" max="185" value="96"> <span class="bpm-val"><span id="bpmVal">96</span></span></label>
-    <label class="field">Level <input type="range" id="backVol" min="0" max="100" value="80"></label>
-  </div>
-</section>
+</details>
 
-<section class="card">
-  <div class="sec-title">
-    <h2>Loops</h2>
-    <span class="hint">Real CC0 loops, or embed your own by file / URL.</span>
+<details class="card fold">
+  <summary>Loops<span class="fold-hint">CC0 library · your own</span></summary>
+  <div class="fold-body">
+    <div class="beat-cat" style="margin-bottom:8px">CC0 library (Abstraction)</div>
+    <div class="chip-row" id="builtinChips" style="margin-bottom:14px"></div>
+    <div class="beat-cat" style="margin-bottom:8px">Your own</div>
+    <div class="chip-row" style="margin-bottom:10px">
+      <label class="btn" style="cursor:pointer">＋ Add files<input id="loopFile" type="file" accept="audio/*" multiple hidden></label>
+      <input id="loopUrl" type="url" placeholder="Paste a direct audio URL (e.g. GitHub raw)" style="flex:1;min-width:150px;background:var(--surface-2);color:var(--fg);border:1px solid var(--line);border-radius:11px;padding:9px 12px;font-size:13px">
+      <button class="btn" id="loopUrlBtn">Load</button>
+    </div>
+    <div class="chip-row" id="loopChips"></div>
   </div>
-  <div class="beat-cat" style="margin-bottom:8px">CC0 library (Abstraction)</div>
-  <div class="chip-row" id="builtinChips" style="margin-bottom:14px"></div>
-  <div class="beat-cat" style="margin-bottom:8px">Your own</div>
-  <div class="chip-row" style="margin-bottom:10px">
-    <label class="btn" style="cursor:pointer">＋ Add files<input id="loopFile" type="file" accept="audio/*" multiple hidden></label>
-    <input id="loopUrl" type="url" placeholder="Paste a direct audio URL (e.g. GitHub raw)" style="flex:1;min-width:150px;background:var(--surface-2);color:var(--fg);border:1px solid var(--line);border-radius:11px;padding:9px 12px;font-size:13px">
-    <button class="btn" id="loopUrlBtn">Load</button>
-  </div>
-  <div class="chip-row" id="loopChips"></div>
-</section>
+</details>
 
-<section class="card">
-  <div class="sec-title"><h2>SMK-25 Knobs</h2><button class="btn ghost" id="resetKnobs" style="font-size:12px;padding:6px 10px">Reset</button></div>
-  <div class="knob-grid" id="knobGrid"></div>
-  <p class="note">Turn a knob on the keyboard — it auto-assigns to the next control, then rides it live.</p>
-</section>
+<details class="card fold">
+  <summary>SMK-25 Knobs<span class="fold-hint">8 live controls</span></summary>
+  <div class="fold-body">
+    <div class="knob-grid" id="knobGrid"></div>
+    <div style="margin-top:10px"><button class="btn ghost" id="resetKnobs" style="font-size:12px;padding:6px 10px">Reset knobs</button></div>
+    <p class="note">Turn a knob on the keyboard — it auto-assigns to the next control, then rides it live.</p>
+  </div>
+</details>
 
 <section class="card">
   <div class="kb-head">
