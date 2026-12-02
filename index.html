@@ -517,6 +517,12 @@ addSample("charango","Charango","Folk & World","#d8a060","acoustic_guitar_nylon"
 INSTRUMENTS.reglead={name:"Reggaeton Lead",grp:"Synth",color:"#00b3ff",fb:"reglead",sustain:true,gain:0.24,partials:[{type:"square",gain:0.7},{type:"sawtooth",gain:0.4,detune:6}],env:{a:0.005,d:0.2,s:0.6,r:0.2},filter:{base:1400,env:3200,q:2.5},verb:0.2};
 INSTRUMENTS.dembowpluck={name:"Dembow Pluck",grp:"Synth",color:"#38c6c0",fb:"dembowpluck",gain:0.3,partials:[{type:"triangle",gain:1},{type:"square",gain:0.3,ratio:2}],env:{a:0.002,d:0.3,s:0,r:0.2},filter:{base:1800,env:2800,q:1.6},verb:0.2};
 INSTRUMENTS.regbass={name:"Reggaeton 808",grp:"Bass",color:"#2aa84a",fb:"jupsub",gain:0.5,partials:[{type:"sine",gain:1},{type:"triangle",gain:0.2,ratio:2}],env:{a:0.01,d:0.5,s:0.85,r:0.3},filter:{base:200,env:400,q:0.7},verb:0};
+/* real recorded voices (CC0 sampled, pitch-shifted) override the GM patch */
+INSTRUMENTS.sax.real="tenorsax";      INSTRUMENTS.sax.verb=0.22;      // iconic tenor sax
+INSTRUMENTS.altosax.real="altosax";   INSTRUMENTS.altosax.verb=0.22;  // real alto sax
+INSTRUMENTS.sopsax.real="altosax";    INSTRUMENTS.sopsax.verb=0.22;   // alto set, pitched up
+INSTRUMENTS.barisax.real="tenorsax";  INSTRUMENTS.barisax.verb=0.22;  // tenor set, pitched down
+INSTRUMENTS.duduk.real="duduk";       INSTRUMENTS.duduk.verb=0.3;     // real Armenian duduk, looped + vibrato
 
 /* ---- sample loading (soundfont-player, FluidR3 GM) ---- */
 const sampleInst = Object.create(null);
@@ -540,14 +546,61 @@ function loadSampleInstrument(id){
     .catch(()=>Soundfont.instrument(ctx,cfg.patch,{soundfont:"FluidR3_GM",format:"mp3",destination:master}).then(ok).catch(dead)); // retry lighter font before giving up
 }
 function preloadInstruments(){
+  pads.forEach(p=>{ const c=INSTRUMENTS[p.inst]; if(c&&c.real) loadRealSet(c.real); });
   if(samplesBlocked) return;
   pads.forEach(p=>loadSampleInstrument(p.inst));
+}
+
+/* ---- real recorded instruments: CC0 single-note samples, pitch-shifted ---- */
+const REALSETS={
+  tenorsax:{dir:"inst/tenorsax",notes:[38,42,46,50,54,58,62,66,70,74],gain:1.1},   // VCSL tenor sax (CC0)
+  altosax:{dir:"inst/altosax",notes:[38,42,46,50,54,58,62,66],gain:1.1},            // Karoryfer Weresax alto (CC0)
+  duduk:{dir:"inst/duduk",notes:[62],files:{62:"duduk"},loop:true,gain:1.25,        // extracted from a CC0 duduk recording
+         vib:{rate:5.2,depth:24,delay:0.33}}
+};
+const realBuf={}, realState={};
+function loadRealSet(id){
+  const set=REALSETS[id]; if(!set||!ctx||realState[id]) return;
+  realState[id]="loading"; realBuf[id]={}; let left=set.notes.length, got=0;
+  set.notes.forEach(m=>{ const fn=(set.files&&set.files[m])||m;
+    fetch(set.dir+"/"+fn+".mp3").then(r=>{ if(!r.ok) throw 0; return r.arrayBuffer(); })
+      .then(ab=>decodeAB(ab)).then(buf=>{ realBuf[id][m]=buf; got++; })
+      .catch(()=>{}).then(()=>{ if(--left<=0){ realState[id]=got?"ready":"failed"; if(got) setLoad("ok","real samples"); } }); });
+}
+function realReady(id){ return realState[id]==="ready"; }
+function realPlay(setId, cfg, midi, vel, startTime, stopTime, dest){
+  const set=REALSETS[setId], bank=realBuf[setId];
+  let best=set.notes[0]; for(const m of set.notes) if(Math.abs(m-midi)<Math.abs(best-midi)) best=m;
+  const buf=bank[best]; if(!buf) return synthVoice(cfg.fb||"grand",midi,vel,startTime,stopTime,dest);
+  const src=ctx.createBufferSource(); src.buffer=buf; src.playbackRate.value=Math.pow(2,(midi-best)/12);
+  if(set.loop){ src.loop=true; src.loopStart=0; src.loopEnd=buf.duration; }
+  const amp=ctx.createGain();
+  const scale=(dest===backingBus && backingBus)? backingBus.gain.value : 1;
+  const peak=Math.max(0.12, Math.pow(vel/127,1.2))*(set.gain||1)*0.9*scale, a=0.012;
+  amp.gain.setValueAtTime(0.0001,startTime); amp.gain.linearRampToValueAtTime(peak,startTime+a);
+  src.connect(amp); amp.connect(dest||master);
+  if(cfg.verb>0){ const sg=ctx.createGain(); sg.gain.value=cfg.verb; amp.connect(sg); sg.connect(reverbGain); }
+  let vib=null;
+  if(set.vib){ vib=ctx.createOscillator(); vib.frequency.value=set.vib.rate; const vg=ctx.createGain();
+    vg.gain.setValueAtTime(0,startTime); vg.gain.linearRampToValueAtTime(set.vib.depth,startTime+(set.vib.delay||0.3));
+    vib.connect(vg); vg.connect(src.detune); vib.start(startTime); }
+  const natural=buf.duration/src.playbackRate.value;   // real time for one-shot to finish
+  src.start(startTime);
+  let stopped=false;
+  function release(t){ if(stopped)return; t=Math.max(t,ctx.currentTime); const r=0.14;
+    try{ amp.gain.cancelAndHoldAtTime(t); }catch(e){ try{amp.gain.cancelScheduledValues(t);}catch(_){} }
+    amp.gain.setTargetAtTime(0.0001,t,r/3); const end=t+r+0.1;
+    try{src.stop(end);}catch(e){} if(vib){try{vib.stop(end);}catch(e){}} stopped=true; }
+  if(stopTime!=null){ release(set.loop ? stopTime : Math.min(stopTime, startTime+natural)); }
+  else if(!set.loop){ try{ src.stop(startTime+natural+0.05); }catch(e){} }  // held one-shot rings out naturally
+  return {release};
 }
 
 /* ---- unified voice trigger (sample → synth fallback) ---- */
 function voiceTrigger(instId, midi, vel, startTime, stopTime, dest){
   const cfg=INSTRUMENTS[instId]||INSTRUMENTS.grand;
   if(cfg.drum){ drumHit(midi,startTime); return {release(){}}; }
+  if(cfg.real){ if(realReady(cfg.real)) return realPlay(cfg.real,cfg,midi,vel,startTime,stopTime,dest); loadRealSet(cfg.real); } // real tone when loaded; GM/synth meanwhile
   const held = stopTime==null;   // live key held; one-shot samples can't sustain, so synth takes over
   if(cfg.patch && !samplesBlocked && !(held && cfg.sustain)){
     const entry=sampleInst[instId];
@@ -844,7 +897,7 @@ const DEFAULT_PADS=["grand","rhodes","organ","drumkit","fingerbass","lead"];
 function loadPads(){ let saved=null; try{ saved=JSON.parse(localStorage.getItem("pianoloop_pads")||"null"); }catch(e){}
   if(saved&&Array.isArray(saved)&&saved.length===6&&saved.every(p=>INSTRUMENTS[p.inst])) pads=saved; else pads=DEFAULT_PADS.map(id=>({inst:id,note:null})); }
 function savePads(){ try{ localStorage.setItem("pianoloop_pads",JSON.stringify(pads)); }catch(e){} }
-function selectPad(i){ activeInst=pads[i].inst; if(ctx) loadSampleInstrument(activeInst); renderPads(); updateMeta(); }
+function selectPad(i){ activeInst=pads[i].inst; const c=INSTRUMENTS[activeInst]; if(ctx){ if(c&&c.real) loadRealSet(c.real); loadSampleInstrument(activeInst); } renderPads(); updateMeta(); }
 function bindPad(i,note){ pads.forEach((p,j)=>{ if(j!==i&&p.note===note) p.note=null; }); pads[i].note=note; savePads(); }
 function instrOptions(sel){ const groups={}; Object.entries(INSTRUMENTS).forEach(([k,v])=>{ (groups[v.grp]=groups[v.grp]||[]).push([k,v]); });
   return Object.keys(groups).map(g=>`<optgroup label="${g}">`+groups[g].map(([k,v])=>`<option value="${k}" ${k===sel?"selected":""}>${v.name}</option>`).join("")+`</optgroup>`).join(""); }
