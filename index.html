@@ -420,6 +420,24 @@ INSTRUMENTS.obpad={name:"OB Pad",grp:"Classic Synth",color:"#8f7ad0",fb:"obpad",
 INSTRUMENTS.jupsub={name:"808 Sub",grp:"Classic Synth",color:"#1f9a52",fb:"jupsub",gain:0.5,partials:[{type:"sine",gain:1},{type:"triangle",gain:0.15,ratio:2}],env:{a:0.01,d:0.4,s:0.85,r:0.3},filter:{base:200,env:300,q:0.6},verb:0};
 INSTRUMENTS.eighties={name:"80s Synth",grp:"Classic Synth",color:"#ff5ab0",fb:"eighties",sustain:true,gain:0.24,partials:[{type:"sawtooth",gain:0.6,detune:-7},{type:"sawtooth",gain:0.6,detune:7},{type:"square",gain:0.3,ratio:0.5},{type:"triangle",gain:0.25,ratio:2}],env:{a:0.01,d:0.5,s:0.7,r:0.5},filter:{base:1000,env:3000,q:1.3},verb:0.35,pvib:{rate:4.8,depth:4}};
 INSTRUMENTS.x5dsolo={name:"X5D Solo Synth",grp:"Classic Synth",color:"#38c6ff",fb:"x5dsolo",sustain:true,gain:0.26,partials:[{type:"sawtooth",gain:0.7},{type:"square",gain:0.4,detune:7},{type:"sawtooth",gain:0.3,ratio:2,detune:-5}],env:{a:0.006,d:0.3,s:0.65,r:0.25},filter:{base:900,env:3800,q:4.5},verb:0.2,pvib:{rate:5.5,depth:7}};
+/* --- more keys / pianos --- */
+INSTRUMENTS.staccato={name:"Staccato Piano",grp:"Keys",color:"#8c6bff",fb:"staccato",gain:0.34,partials:[{type:"triangle",gain:1},{type:"sine",gain:0.5,ratio:2},{type:"square",gain:0.15}],env:{a:0.002,d:0.16,s:0,r:0.07},filter:{base:2200,env:4200,q:0.8},verb:0.1};
+INSTRUMENTS.wurli={name:"Wurlitzer EP",grp:"Keys",color:"#0fae9e",fb:"wurli",gain:0.32,partials:[{type:"sine",gain:1},{type:"triangle",gain:0.4},{type:"square",gain:0.12,ratio:3}],env:{a:0.004,d:1.1,s:0.1,r:0.4},filter:{base:1400,env:2400,q:0.9},verb:0.24};
+INSTRUMENTS.dxep={name:"DX E-Piano",grp:"Keys",color:"#19b0c4",fb:"dxep",gain:0.3,partials:[{type:"sine",gain:1},{type:"sine",gain:0.45,ratio:5},{type:"sine",gain:0.25,ratio:9}],env:{a:0.003,d:1.5,s:0.08,r:0.5},filter:{base:2000,env:3000,q:0.5},verb:0.3};
+INSTRUMENTS.toy={name:"Toy Piano",grp:"Keys",color:"#f28bbf",fb:"toy",gain:0.3,partials:[{type:"sine",gain:1},{type:"sine",gain:0.6,ratio:3},{type:"triangle",gain:0.3,ratio:5}],env:{a:0.002,d:0.5,s:0,r:0.2},filter:{base:3000,env:2500,q:0.5},verb:0.3};
+/* --- more synths / bass / pads --- */
+INSTRUMENTS.junobass={name:"Juno Bass",grp:"Bass",color:"#2aa84a",fb:"junobass",gain:0.4,partials:[{type:"sawtooth",gain:0.8},{type:"square",gain:0.3,detune:6},{type:"sine",gain:0.7,ratio:0.5}],env:{a:0.005,d:0.3,s:0.6,r:0.2},filter:{base:420,env:1500,q:2.8},verb:0.04};
+INSTRUMENTS.fmbass={name:"FM Bass",grp:"Bass",color:"#36a85a",fb:"fmbass",gain:0.4,partials:[{type:"sine",gain:1},{type:"sine",gain:0.5,ratio:2},{type:"square",gain:0.2}],env:{a:0.004,d:0.3,s:0.55,r:0.2},filter:{base:500,env:1200,q:2},verb:0.03};
+INSTRUMENTS.analoglead={name:"Analog Lead",grp:"Classic Synth",color:"#3b9bff",fb:"analoglead",sustain:true,gain:0.26,partials:[{type:"sawtooth",gain:0.8},{type:"sawtooth",gain:0.4,detune:10}],env:{a:0.008,d:0.3,s:0.7,r:0.3},filter:{base:1200,env:3400,q:3},verb:0.22,pvib:{rate:5,depth:5}};
+INSTRUMENTS.pwmstrings={name:"PWM Strings",grp:"Pads",color:"#b06ad8",fb:"pwmstrings",sustain:true,gain:0.22,partials:[{type:"square",gain:0.5,detune:-8},{type:"square",gain:0.5,detune:8},{type:"sawtooth",gain:0.3}],env:{a:0.3,d:0.8,s:0.8,r:0.8},filter:{base:900,env:1600,q:1},verb:0.4};
+INSTRUMENTS.sawpad={name:"Saw Pad",grp:"Pads",color:"#9b5ad8",fb:"sawpad",sustain:true,gain:0.22,partials:[{type:"sawtooth",gain:0.6,detune:-10},{type:"sawtooth",gain:0.6,detune:10},{type:"sawtooth",gain:0.4,ratio:0.5}],env:{a:0.4,d:1,s:0.8,r:1},filter:{base:700,env:1800,q:1.1},verb:0.44};
+/* --- more real GM samples --- */
+addSample("slowstrings","Slow Strings","Strings","#e0b84a","slow_strings","strings",true,0.22);
+addSample("strings2","Strings 2","Strings","#e4bc4a","string_ensemble_2","strings",true,0.22);
+addSample("synstr2","Synth Strings 2","Strings","#eac24a","synth_strings_2","strings",true,0.22);
+addSample("bassandlead","Bass & Lead","Synth","#4f8bff","lead_8_bass__lead","lead",true,0.26);
+addSample("brightfx","Brightness FX","Pads","#8fd0e0","fx_5_brightness","pad",true,0.22);
+addSample("echofx","Echoes FX","Pads","#8fb0e0","fx_7_echoes","pad",true,0.22);
 /* playable real 808 drum kit (keys trigger drums) */
 INSTRUMENTS.drumkit={name:"Drum Kit (808)",grp:"Drums",color:"#e0683b",drum:true};
 /* Duduk: reedy breathy double-reed (synth, with vibrato) — no free real duduk sample found to embed */
