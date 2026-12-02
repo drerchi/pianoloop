@@ -438,6 +438,38 @@ addSample("synstr2","Synth Strings 2","Strings","#eac24a","synth_strings_2","str
 addSample("bassandlead","Bass & Lead","Synth","#4f8bff","lead_8_bass__lead","lead",true,0.26);
 addSample("brightfx","Brightness FX","Pads","#8fd0e0","fx_5_brightness","pad",true,0.22);
 addSample("echofx","Echoes FX","Pads","#8fb0e0","fx_7_echoes","pad",true,0.22);
+/* --- more Latino / Balkan voices --- */
+addSample("quena","Quena","Folk & World","#9fc8d0","pan_flute","flute",true,0.26);
+addSample("zampona","Zampona Panpipes","Folk & World","#a0c0d0","pan_flute","flute",true,0.26);
+addSample("cuatro","Cuatro","Folk & World","#d8a05a","acoustic_guitar_nylon","nylon",false,0.3);
+addSample("tres","Tres Cubano","Folk & World","#d0a060","acoustic_guitar_steel","nylon",false,0.3);
+INSTRUMENTS.berimbau={name:"Berimbau",grp:"Folk & World",color:"#c99a6a",fb:"berimbau",gain:0.3,partials:[{type:"triangle",gain:1},{type:"sine",gain:0.4,ratio:2}],env:{a:0.002,d:0.6,s:0,r:0.3},filter:{base:1200,env:2000,q:2},verb:0.2};
+INSTRUMENTS.balkanlead={name:"Balkan Synth Lead",grp:"Classic Synth",color:"#ff8a3b",fb:"balkanlead",sustain:true,gain:0.26,partials:[{type:"sawtooth",gain:0.8},{type:"square",gain:0.3,detune:8}],env:{a:0.01,d:0.25,s:0.7,r:0.25},filter:{base:1300,env:3200,q:3.5},verb:0.24,pvib:{rate:6,depth:10}};
+INSTRUMENTS.balkanbrass={name:"Balkan Brass Synth",grp:"Classic Synth",color:"#f0a83b",fb:"balkanbrass",sustain:true,gain:0.24,partials:[{type:"sawtooth",gain:0.7,detune:-6},{type:"sawtooth",gain:0.7,detune:6},{type:"square",gain:0.2}],env:{a:0.05,d:0.3,s:0.85,r:0.25},filter:{base:1000,env:2800,q:1.6},verb:0.22};
+INSTRUMENTS.latinbrass={name:"Latin Brass Stab",grp:"Classic Synth",color:"#f09a2b",fb:"latinbrass",gain:0.24,partials:[{type:"sawtooth",gain:0.7,detune:-5},{type:"sawtooth",gain:0.7,detune:5}],env:{a:0.03,d:0.2,s:0.5,r:0.2},filter:{base:1100,env:2600,q:1.8},verb:0.2};
+INSTRUMENTS.montuno={name:"Montuno Piano",grp:"Keys",color:"#7b5cff",patch:"bright_acoustic_piano",fb:"bright",gain:0.32};
+/* --- complete the General MIDI set: every program not already covered, as real samples --- */
+(function(){
+  const GC={Organ:"#e8a23b",Bass:"#2aa84a",Strings:"#e2b23b",Pads:"#b06ad8",Brass:"#f0a93b",Winds:"#8fd0e8",Mallets:"#e07b4f",Synth:"#4f8bff",FX:"#8fa0b8"};
+  const GM=[
+    ["reed_organ","Reed Organ","Organ","organ",true],["electric_bass_pick","Pick Bass","Bass","bass",false],
+    ["slap_bass_2","Slap Bass 2","Bass","bass",false],["viola","Viola","Strings","strings",true],
+    ["synth_choir","Synth Choir","Pads","choir",true],["synth_brass_2","Synth Brass 2","Brass","synthbrass",true],
+    ["blown_bottle","Blown Bottle","Winds","flute",true],["lead_3_calliope","Calliope Lead","Synth","lead",true],
+    ["pad_4_choir","Choir Pad","Pads","pad",true],["fx_1_rain","Rain Pad","Pads","pad",true],
+    ["fx_2_soundtrack","Soundtrack Pad","Pads","pad",true],["fx_6_goblins","Goblins Pad","Pads","pad",true],
+    ["fx_8_sci-fi","Sci-Fi Pad","Pads","pad",true],["tinkle_bell","Tinkle Bell","Mallets","bells",false],
+    ["melodic_tom","Melodic Tom","Mallets","marimba",false],["synth_drum","Synth Drum","Mallets","marimba",false],
+    ["reverse_cymbal","Reverse Cymbal","FX","pad",false],["guitar_fret_noise","Fret Noise","FX","pluck",false],
+    ["breath_noise","Breath Noise","FX","flute",false],["seashore","Seashore","FX","pad",false],
+    ["bird_tweet","Bird Tweet","FX","flute",false],["telephone_ring","Telephone","FX","square",false],
+    ["helicopter","Helicopter","FX","sub",false],["applause","Applause","FX","pad",false],
+    ["gunshot","Gunshot","FX","bass",false]
+  ];
+  const used=new Set(Object.keys(INSTRUMENTS).map(k=>INSTRUMENTS[k].patch).filter(Boolean));
+  GM.forEach(([patch,name,grp,fb,sus])=>{ if(used.has(patch)) return; const id="gm_"+patch.replace(/[^a-z0-9]/g,""); if(INSTRUMENTS[id]) return;
+    INSTRUMENTS[id]={name,grp,color:GC[grp]||"#9aa0b4",patch,fb,sustain:!!sus,gain:0.28}; });
+})();
 /* playable real 808 drum kit (keys trigger drums) */
 INSTRUMENTS.drumkit={name:"Drum Kit (808)",grp:"Drums",color:"#e0683b",drum:true};
 /* Duduk: reedy breathy double-reed (synth, with vibrato) — no free real duduk sample found to embed */
@@ -464,6 +496,7 @@ let samplesBlocked = (typeof Soundfont==="undefined");
 const NOTE_NAMES=["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"];
 function midiName(m){ return NOTE_NAMES[((m%12)+12)%12]+(Math.floor(m/12)-1); }
 function setLoad(cls,txt){ const b=document.getElementById("loadbar"); if(!b)return; b.className="loadbar"+(cls?" "+cls:""); document.getElementById("loadtext").textContent=txt; }
+let sampleFailCount=0;
 function loadSampleInstrument(id){
   const cfg=INSTRUMENTS[id];
   if(!cfg||!cfg.patch||!ctx||!master||samplesBlocked) return;
@@ -472,8 +505,8 @@ function loadSampleInstrument(id){
   sampleInst[id]={inst:null};
   setLoad("busy","loading "+cfg.name+"…");
   Soundfont.instrument(ctx,cfg.patch,{soundfont:"FluidR3_GM",format:"mp3",destination:master})
-    .then(inst=>{ sampleInst[id].inst=inst; setLoad("ok","real samples"); })
-    .catch(()=>{ sampleInst[id]=null; samplesBlocked=true; setLoad("","built-in sounds"); });
+    .then(inst=>{ sampleInst[id].inst=inst; sampleFailCount=0; setLoad("ok","real samples"); })
+    .catch(()=>{ sampleInst[id]={inst:null,failed:true}; sampleFailCount++; if(sampleFailCount>=4){ samplesBlocked=true; setLoad("","built-in sounds"); } }); // one bad patch -> just that one falls back; many -> sandbox/offline
 }
 function preloadInstruments(){
   if(samplesBlocked) return;
