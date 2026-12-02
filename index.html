@@ -422,6 +422,21 @@ INSTRUMENTS.jupsub={name:"808 Sub",grp:"Classic Synth",color:"#1f9a52",fb:"jupsu
 INSTRUMENTS.drumkit={name:"Drum Kit (808)",grp:"Drums",color:"#e0683b",drum:true};
 /* Duduk: reedy breathy double-reed (synth, with vibrato) — no free real duduk sample found to embed */
 INSTRUMENTS.duduk={name:"Duduk",grp:"Winds",color:"#c98a5a",fb:"duduk",sustain:true,gain:0.3,partials:[{type:"sawtooth",gain:0.4},{type:"triangle",gain:0.75},{type:"sine",gain:0.3,ratio:2}],env:{a:0.09,d:0.2,s:0.9,r:0.3},filter:{type:"lowpass",base:820,env:650,q:2.4},verb:0.36,pvib:{rate:5.2,depth:9}};
+/* --- Folk & World: Balkan, cumbia, Latin (mapped to the closest real GM samples) --- */
+addSample("zurna","Zurna","Folk & World","#d99a4a","shanai","oboe",true,0.26);
+addSample("kaval","Kaval","Folk & World","#9fc0d0","pan_flute","flute",true,0.26);
+addSample("gaida","Gaida Bagpipe","Folk & World","#c0a86a","bagpipe","accordion",true,0.24);
+addSample("cimbalom","Cimbalom","Folk & World","#c99a7a","dulcimer","marimba",false,0.3);
+addSample("bouzouki","Bouzouki","Folk & World","#cf9a5a","acoustic_guitar_steel","nylon",false,0.3);
+addSample("oud","Oud","Folk & World","#d08a5a","acoustic_guitar_nylon","nylon",false,0.3);
+addSample("tamburica","Tamburica","Folk & World","#d0a05a","acoustic_guitar_steel","nylon",false,0.3);
+addSample("gaita","Gaita (Cumbia)","Folk & World","#a0c8d0","pan_flute","flute",true,0.26);
+addSample("vallenato","Vallenato Accordion","Folk & World","#e07a6a","tango_accordion","accordion",true,0.24);
+addSample("charango","Charango","Folk & World","#d8a060","acoustic_guitar_nylon","nylon",false,0.3);
+/* reggaeton synth voices */
+INSTRUMENTS.reglead={name:"Reggaeton Lead",grp:"Synth",color:"#00b3ff",fb:"reglead",sustain:true,gain:0.24,partials:[{type:"square",gain:0.7},{type:"sawtooth",gain:0.4,detune:6}],env:{a:0.005,d:0.2,s:0.6,r:0.2},filter:{base:1400,env:3200,q:2.5},verb:0.2};
+INSTRUMENTS.dembowpluck={name:"Dembow Pluck",grp:"Synth",color:"#38c6c0",fb:"dembowpluck",gain:0.3,partials:[{type:"triangle",gain:1},{type:"square",gain:0.3,ratio:2}],env:{a:0.002,d:0.3,s:0,r:0.2},filter:{base:1800,env:2800,q:1.6},verb:0.2};
+INSTRUMENTS.regbass={name:"Reggaeton 808",grp:"Bass",color:"#2aa84a",fb:"jupsub",gain:0.5,partials:[{type:"sine",gain:1},{type:"triangle",gain:0.2,ratio:2}],env:{a:0.01,d:0.5,s:0.85,r:0.3},filter:{base:200,env:400,q:0.7},verb:0};
 
 /* ---- sample loading (soundfont-player, FluidR3 GM) ---- */
 const sampleInst = Object.create(null);
@@ -601,7 +616,7 @@ const STYLES={
   "Boom Bap":{cat:"Hip-Hop",bpm:90,swing:0.18,chInst:"rhodes",bsInst:"bass",chordDur:2,prog:[C(50,"min7"),C(55,"dom7")],k:P("x.....x.x......."),s:P("....x.......x..."),h:P("x.x.x.x.x.x.x.x."),chord:P("x.......x......."),bass:B("R.......5.......")},
   Trap:{cat:"Hip-Hop",bpm:140,chInst:"choir",bsInst:"sub",chordDur:4,bassLen:3,prog:[C(48,"min"),C(56,"maj"),C(51,"maj"),C(58,"maj")],k:P("x.....x....x...."),s:P("........x......."),h:P("x.x.xxx.x.x.xxx."),chord:P("x..............."),bass:B("R.......R..R....")},
   "Lo-Fi":{cat:"Hip-Hop",bpm:82,swing:0.2,chInst:"rhodes",bsInst:"bass",chordDur:2,prog:[C(48,"maj7"),C(57,"min7"),C(50,"min7"),C(55,"dom7")],k:P("x.......x......."),s:P("....x.......x..."),h:P("x.x.x.x.x.x.x.x."),chord:P("x.......x......."),bass:B("R.......R.......")},
-  Reggaeton:{cat:"Latin",bpm:94,chInst:"bright",bsInst:"sub",chordDur:0.5,bassLen:1,prog:[C(57,"min"),C(53,"maj"),C(48,"maj"),C(55,"maj")],k:P("x.......x......."),s:P("...x..x....x..x."),h:P("x.x.x.x.x.x.x.x."),chord:P("x...x...x...x..."),bass:B("R...R...R...R...")},
+  Reggaeton:{cat:"Latin",bpm:94,chInst:"dembowpluck",bsInst:"regbass",chordDur:0.5,bassLen:1,prog:[C(57,"min"),C(53,"maj"),C(48,"maj"),C(55,"maj")],k:P("x.......x......."),s:P("...x..x....x..x."),h:P("x.x.x.x.x.x.x.x."),chord:P("x...x...x...x..."),bass:B("R...R...R...R...")},
   "Bossa Nova":{cat:"Latin",bpm:130,swing:0.1,chInst:"nylon",bsInst:"acbass",chordDur:0.5,prog:[C(50,"min7"),C(55,"dom7"),C(48,"maj7"),C(57,"dom7")],k:P("x..x..x.x..x..x."),rm:P("x..x..x...x.x..."),sh:P("x.x.x.x.x.x.x.x."),chord:P("..x..x....x..x.."),bass:B("R.....5.R.....5.")},
   Salsa:{cat:"Latin",bpm:180,chInst:"bright",bsInst:"acbass",chordDur:0.3,prog:[C(50,"min7"),C(55,"dom7"),C(48,"maj7"),C(48,"maj7")],cg:P("x.xx.x.xx.xx.x.x"),rm:P("..x.x...x..x..x."),sh:P("x.x.x.x.x.x.x.x."),chord:P("x.x.x.x.x.x.x.x."),bass:B("..R...5...R...5.")},
   Cumbia:{cat:"Latin",bpm:95,chInst:"accordion",bsInst:"acbass",chordDur:0.4,prog:[C(48,"maj"),C(55,"dom7")],k:P("x...x...x...x..."),cg:P("....x.......x..."),sh:P("..x...x...x...x."),chord:P("..x...x...x...x."),bass:B("R...5...R...5...")},
@@ -609,7 +624,8 @@ const STYLES={
   "Latin Pop":{cat:"Latin",bpm:100,chInst:"bright",bsInst:"bass",chordDur:0.6,prog:[C(48,"maj"),C(55,"maj"),C(57,"min"),C(53,"maj")],k:P("x..x..x...x..x.."),rm:P("..x..x....x..x.."),sh:P("x.x.x.x.x.x.x.x."),chord:P("x...x...x...x..."),bass:B("R..R..5...R..R..")},
   "Jazz Swing":{cat:"Jazz & World",bpm:120,swing:0.3,chInst:"rhodes",bsInst:"acbass",chordDur:1,prog:[C(50,"min7"),C(55,"dom7"),C(48,"maj7"),C(57,"dom7")],k:P("x.......x......."),rm:P("....x.......x..."),h:P("x.xx.xx.x.xx.xx."),chord:P("x....x....x....x"),bass:B("R...5...R...5...")},
   Afrobeat:{cat:"Jazz & World",bpm:110,chInst:"clav",bsInst:"bass",chordDur:0.4,prog:[C(52,"min7"),C(57,"dom7")],k:P("x..x..x...x..x.."),cg:P("x.xx.x.xx.xx.x.x"),sh:P("x.x.x.x.x.x.x.x."),chord:P("..x..x....x..x.."),bass:B("R..R..5...R..R..")},
-  Reggae:{cat:"Jazz & World",bpm:76,chInst:"organ",bsInst:"bass",chordDur:0.4,prog:[C(48,"maj"),C(55,"maj"),C(57,"min"),C(53,"maj")],k:P("........x......."),rm:P("........x......."),h:P("x.x.x.x.x.x.x.x."),oh:P("..x...x...x...x."),chord:P("..x...x...x...x."),bass:B("R.......5.......")}
+  Reggae:{cat:"Jazz & World",bpm:76,chInst:"organ",bsInst:"bass",chordDur:0.4,prog:[C(48,"maj"),C(55,"maj"),C(57,"min"),C(53,"maj")],k:P("........x......."),rm:P("........x......."),h:P("x.x.x.x.x.x.x.x."),oh:P("..x...x...x...x."),chord:P("..x...x...x...x."),bass:B("R.......5.......")},
+  Balkan:{cat:"Jazz & World",bpm:146,chInst:"brasssec",bsInst:"tuba",chordDur:0.3,prog:[C(57,"min"),C(52,"maj"),C(53,"maj"),C(55,"maj")],k:P("x...x...x...x..."),s:P("..x...x...x...x."),h:P("x.x.x.x.x.x.x.x."),chord:P("..x...x...x...x."),bass:B("R...5...R...5...")}
 };
 const BEAT_CATS=["Pop & Rock","Electronic","Hip-Hop","Latin","Jazz & World"];
 let beatName=null, beatG=0, beatNext=0, beatTimer=null, bpm=96;
