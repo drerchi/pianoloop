@@ -5,7 +5,12 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
 import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothGatt
+import android.bluetooth.BluetoothGattCallback
+import android.bluetooth.BluetoothGattCharacteristic
+import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
 import android.bluetooth.le.BluetoothLeScanner
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanFilter
@@ -13,11 +18,6 @@ import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
 import android.content.pm.PackageManager
-import android.media.midi.MidiDevice
-import android.media.midi.MidiDeviceInfo
-import android.media.midi.MidiInputPort
-import android.media.midi.MidiManager
-import android.media.midi.MidiReceiver
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -34,17 +34,22 @@ import java.util.UUID
 /**
  * PianoLoop Android shell.
  *
- * The whole synth + UI is the existing web app, loaded in a WebView from GitHub Pages
- * (so it keeps auto-updating). The one thing the browser can't do well is keep a BLE-MIDI
- * link alive, so we do MIDI natively here through Android's own MidiManager / BluetoothMidiService,
- * which manages the GATT connection properly, and push decoded MIDI into the page.
+ * The synth + UI are the existing Web Audio app, loaded in a WebView. MIDI is a full native
+ * **BLE-MIDI client implemented directly on BluetoothGatt** (NOT Android's MidiManager), so we can
+ * call requestConnectionPriority(HIGH) — the fast connection interval this keyboard needs to stay
+ * connected, the same thing iOS CoreMIDI does and that MidiManager/Web Bluetooth don't expose.
+ * Decoded MIDI is pushed to the page via window.__nativeMidi(status, d1, d2).
  */
 class MainActivity : Activity() {
 
     private lateinit var web: WebView
     private val main = Handler(Looper.getMainLooper())
 
-    private val MIDI_SVC: UUID = UUID.fromString("03b80e5a-ede8-4b33-a751-6ce34ec4c700")
+    // BLE-MIDI profile UUIDs
+    private val MIDI_SERVICE: UUID = UUID.fromString("03b80e5a-ede8-4b33-a751-6ce34ec4c700")
+    private val MIDI_CHAR: UUID = UUID.fromString("7772e5db-3868-4112-a1a9-f2669d106bf3")
+    private val CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
+
     private val PERM_BT = 42
     private val PERM_MIC = 43
 
@@ -52,25 +57,18 @@ class MainActivity : Activity() {
     private var scanCb: ScanCallback? = null
     private val found = LinkedHashMap<String, BluetoothDevice>()
     private var scanning = false
-    private var midiDevice: MidiDevice? = null
-    private var inputPort: MidiInputPort? = null
+
+    private var gatt: BluetoothGatt? = null
+    private var midiChar: BluetoothGattCharacteristic? = null
     private var lastDevice: BluetoothDevice? = null
+    private var wantConnected = false          // user intends to be connected (controls auto-reconnect)
     private var reconnectTries = 0
-    private var deviceCbRegistered = false
     private var pendingWebPerm: PermissionRequest? = null
 
-    // Keepalive: send Active Sensing (0xFE) to the keyboard so its firmware idle timer never fires.
-    // Native MidiInputPort delivery is reliable, unlike the browser's BLE writes.
-    private val KA = byteArrayOf(0xFE.toByte())
-    private val keepaliveRunnable = object : Runnable {
-        override fun run() {
-            val p = inputPort ?: return
-            try { p.send(KA, 0, 1) } catch (e: Exception) {}
-            main.postDelayed(this, 2000)
-        }
+    private val KA = byteArrayOf(0x80.toByte(), 0x80.toByte(), 0xFE.toByte()) // BLE-MIDI Active Sensing
+    private val keepalive = object : Runnable {
+        override fun run() { writeKeepalive(); main.postDelayed(this, 2000) }
     }
-    private fun startKeepalive() { main.removeCallbacks(keepaliveRunnable); if (inputPort != null) main.postDelayed(keepaliveRunnable, 2000) }
-    private fun stopKeepalive() { main.removeCallbacks(keepaliveRunnable) }
 
     private val PAGE_URL = "https://drerchi.github.io/pianoloop/"
 
@@ -84,17 +82,14 @@ class MainActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
         )
         setContentView(web)
-
         web.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
             mediaPlaybackRequiresUserGesture = false
             builtInZoomControls = false
             setSupportZoom(false)
-            cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
         }
         WebView.setWebContentsDebuggingEnabled(true)
-
         web.webChromeClient = object : WebChromeClient() {
             override fun onPermissionRequest(request: PermissionRequest) {
                 main.post { handleWebPermission(request) }
@@ -104,16 +99,16 @@ class MainActivity : Activity() {
         web.loadUrl(PAGE_URL)
     }
 
-    /** Exposed to the page as window.AndroidMidi */
     inner class Bridge {
         @JavascriptInterface fun connect() { main.post { ensureBtPermsThenScan() } }
-        @JavascriptInterface fun disconnect() { main.post { closeMidi() } }
+        @JavascriptInterface fun disconnect() { main.post { closeGatt(true) } }
     }
 
     private fun jsStatus(s: String) {
-        main.post {
-            web.evaluateJavascript("window.__nativeMidiStatus&&window.__nativeMidiStatus('$s')", null)
-        }
+        main.post { web.evaluateJavascript("window.__nativeMidiStatus&&window.__nativeMidiStatus('$s')", null) }
+    }
+    private fun jsMidi(st: Int, a: Int, b: Int) {
+        main.post { web.evaluateJavascript("window.__nativeMidi&&window.__nativeMidi($st,$a,$b)", null) }
     }
 
     // ---------------- Web (getUserMedia) mic permission ----------------
@@ -122,17 +117,14 @@ class MainActivity : Activity() {
         if (wantsMic && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             pendingWebPerm = request
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), PERM_MIC)
-        } else {
-            request.grant(request.resources)
-        }
+        } else request.grant(request.resources)
     }
 
     // ---------------- Bluetooth permissions ----------------
     private fun btPerms(): Array<String> =
         if (Build.VERSION.SDK_INT >= 31)
             arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
-        else
-            arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+        else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
 
     private fun hasBtPerms(): Boolean =
         btPerms().all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
@@ -141,20 +133,16 @@ class MainActivity : Activity() {
         if (hasBtPerms()) startScan() else requestPermissions(btPerms(), PERM_BT)
     }
 
-    override fun onRequestPermissionsResult(
-        requestCode: Int, permissions: Array<out String>, grantResults: IntArray
-    ) {
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         when (requestCode) {
-            PERM_BT -> {
-                if (grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }) startScan()
-                else jsStatus("Bluetooth permission denied")
-            }
+            PERM_BT -> if (grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }) startScan()
+                       else jsStatus("Bluetooth permission denied")
             PERM_MIC -> {
                 val req = pendingWebPerm; pendingWebPerm = null
                 if (req != null) {
-                    if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED)
-                        req.grant(req.resources) else req.deny()
+                    if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) req.grant(req.resources)
+                    else req.deny()
                 }
             }
         }
@@ -167,31 +155,19 @@ class MainActivity : Activity() {
         val bm = getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
         val adapter = bm?.adapter
         if (adapter == null || !adapter.isEnabled) { jsStatus("Turn on Bluetooth"); return }
-        scanner = adapter.bluetoothLeScanner
-        if (scanner == null) { jsStatus("No BLE scanner"); return }
-
-        found.clear()
-        scanning = true
-        jsStatus("scanning")
-
-        val filter = ScanFilter.Builder().setServiceUuid(ParcelUuid(MIDI_SVC)).build()
-        val settings = ScanSettings.Builder()
-            .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
+        scanner = adapter.bluetoothLeScanner ?: run { jsStatus("No BLE scanner"); return }
+        found.clear(); scanning = true; jsStatus("scanning")
+        val filter = ScanFilter.Builder().setServiceUuid(ParcelUuid(MIDI_SERVICE)).build()
+        val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
         scanCb = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) {
                 val d = result.device ?: return
                 if (!found.containsKey(d.address)) found[d.address] = d
             }
-            override fun onScanFailed(errorCode: Int) {
-                scanning = false
-                jsStatus("Scan failed ($errorCode)")
-            }
+            override fun onScanFailed(errorCode: Int) { scanning = false; jsStatus("Scan failed ($errorCode)") }
         }
-        try {
-            scanner?.startScan(listOf(filter), settings, scanCb)
-        } catch (e: Exception) {
-            scanning = false; jsStatus("Scan error"); return
-        }
+        try { scanner?.startScan(listOf(filter), settings, scanCb) }
+        catch (e: Exception) { scanning = false; jsStatus("Scan error"); return }
         main.postDelayed({ stopScanAndPick() }, 6000)
     }
 
@@ -202,124 +178,155 @@ class MainActivity : Activity() {
         try { scanner?.stopScan(scanCb) } catch (e: Exception) {}
         val devices = found.values.toList()
         if (devices.isEmpty()) { jsStatus("No MIDI keyboard found"); return }
-        if (devices.size == 1) { openMidi(devices[0]); return }
-        val names = devices.map {
-            try { it.name ?: it.address } catch (e: SecurityException) { it.address }
-        }.toTypedArray()
+        if (devices.size == 1) { connectTo(devices[0]); return }
+        val names = devices.map { try { it.name ?: it.address } catch (e: SecurityException) { it.address } }.toTypedArray()
         AlertDialog.Builder(this)
             .setTitle("Select your keyboard")
-            .setItems(names) { _, which -> openMidi(devices[which]) }
+            .setItems(names) { _, which -> connectTo(devices[which]) }
             .setOnCancelListener { jsStatus("disconnected") }
             .show()
     }
 
-    // ---------------- Open as a native MIDI device ----------------
+    // ---------------- Direct GATT BLE-MIDI client ----------------
     @SuppressLint("MissingPermission")
-    private fun openMidi(device: BluetoothDevice) {
+    private fun connectTo(device: BluetoothDevice) {
         lastDevice = device
+        wantConnected = true
+        reconnectTries = 0
         jsStatus("scanning")
-        val mm = getSystemService(Context.MIDI_SERVICE) as MidiManager
-        mm.openBluetoothDevice(device, { md ->
-            if (md == null) { jsStatus("Connect failed"); scheduleReconnect(); return@openBluetoothDevice }
-            midiDevice = md
-            val info = md.info
-            if (info == null || info.outputPortCount <= 0) { jsStatus("No MIDI output port"); return@openBluetoothDevice }
+        openGatt(device, false)
+    }
 
-            val out = md.openOutputPort(0)
-            if (out == null) { jsStatus("No MIDI output port"); scheduleReconnect(); return@openBluetoothDevice }
-            out.connect(MidiParser())
+    @SuppressLint("MissingPermission")
+    private fun openGatt(device: BluetoothDevice, autoConnect: Boolean) {
+        closeGatt(false)
+        gatt = device.connectGatt(this, autoConnect, gattCb, BluetoothDevice.TRANSPORT_LE)
+    }
 
-            // Open the keyboard's input port so we can send it the keepalive it needs to stay connected.
-            inputPort = if (info.inputPortCount > 0) md.openInputPort(0) else null
-            startKeepalive()
-            reconnectTries = 0
-            jsStatus(if (inputPort != null) "connected" else "connected (no keepalive port)")
-        }, main)
-
-        if (!deviceCbRegistered) {
-            mm.registerDeviceCallback(object : MidiManager.DeviceCallback() {
-                override fun onDeviceRemoved(dev: MidiDeviceInfo) {
-                    val cur = midiDevice?.info
-                    if (cur != null && dev.id == cur.id) {
-                        stopKeepalive()
-                        try { inputPort?.close() } catch (e: Exception) {}
-                        inputPort = null
-                        try { midiDevice?.close() } catch (e: Exception) {}
-                        midiDevice = null
-                        jsStatus("reconnecting")
-                        scheduleReconnect()
-                    }
-                }
-            }, main)
-            deviceCbRegistered = true
+    private val gattCb = object : BluetoothGattCallback() {
+        @SuppressLint("MissingPermission")
+        override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
+            if (newState == BluetoothProfile.STATE_CONNECTED) {
+                reconnectTries = 0
+                // The key move: ask for the fast connection interval MIDI needs.
+                try { g.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH) } catch (e: Exception) {}
+                main.postDelayed({ try { g.discoverServices() } catch (e: Exception) {} }, 200)
+            } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+                stopKeepalive()
+                midiChar = null
+                if (wantConnected) { jsStatus("reconnecting"); scheduleReconnect() }
+                else jsStatus("disconnected")
+            }
         }
+
+        @SuppressLint("MissingPermission")
+        override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
+            if (status != BluetoothGatt.GATT_SUCCESS) { jsStatus("Service discovery failed"); return }
+            val svc = g.getService(MIDI_SERVICE) ?: run { jsStatus("Not a MIDI device"); return }
+            val ch = svc.getCharacteristic(MIDI_CHAR) ?: run { jsStatus("No MIDI characteristic"); return }
+            midiChar = ch
+            g.setCharacteristicNotification(ch, true)
+            val cccd = ch.getDescriptor(CCCD)
+            if (cccd != null) {
+                if (Build.VERSION.SDK_INT >= 33) {
+                    g.writeDescriptor(cccd, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
+                } else {
+                    @Suppress("DEPRECATION") cccd.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+                    @Suppress("DEPRECATION") g.writeDescriptor(cccd)
+                }
+            } else {
+                // No CCCD — notifications may still work
+                onReady()
+            }
+        }
+
+        override fun onDescriptorWrite(g: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
+            if (descriptor.uuid == CCCD) onReady()
+        }
+
+        @Suppress("DEPRECATION")
+        override fun onCharacteristicChanged(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
+            if (characteristic.uuid != MIDI_CHAR) return
+            val v = characteristic.value ?: return
+            parseBle(v)
+        }
+    }
+
+    private fun onReady() {
+        startKeepalive()
+        jsStatus("connected")
     }
 
     private fun scheduleReconnect() {
         val dev = lastDevice ?: return
-        if (reconnectTries >= 20) { jsStatus("disconnected"); return }
+        if (!wantConnected) return
+        if (reconnectTries >= 30) { jsStatus("disconnected"); return }
         reconnectTries++
-        main.postDelayed({ if (midiDevice == null) openMidi(dev) }, 1200)
+        // autoConnect=true lets Android persist and re-establish the link in the background.
+        main.postDelayed({ if (wantConnected && midiChar == null) openGatt(dev, true) }, 800)
     }
 
-    private fun closeMidi() {
-        lastDevice = null
-        reconnectTries = 99
+    @SuppressLint("MissingPermission")
+    private fun closeGatt(user: Boolean) {
+        if (user) { wantConnected = false; reconnectTries = 99 }
         stopKeepalive()
-        try { inputPort?.close() } catch (e: Exception) {}
-        inputPort = null
-        try { midiDevice?.close() } catch (e: Exception) {}
-        midiDevice = null
-        jsStatus("disconnected")
+        try { gatt?.disconnect() } catch (e: Exception) {}
+        try { gatt?.close() } catch (e: Exception) {}
+        gatt = null; midiChar = null
+        if (user) jsStatus("disconnected")
     }
+
+    private fun startKeepalive() { main.removeCallbacks(keepalive); main.postDelayed(keepalive, 2000) }
+    private fun stopKeepalive() { main.removeCallbacks(keepalive) }
+
+    @SuppressLint("MissingPermission")
+    private fun writeKeepalive() {
+        val g = gatt ?: return
+        val c = midiChar ?: return
+        try {
+            if (Build.VERSION.SDK_INT >= 33) {
+                g.writeCharacteristic(c, KA, BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE)
+            } else {
+                @Suppress("DEPRECATION") c.writeType = BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+                @Suppress("DEPRECATION") c.value = KA
+                @Suppress("DEPRECATION") g.writeCharacteristic(c)
+            }
+        } catch (e: Exception) {}
+    }
+
+    // BLE-MIDI packet → channel messages (timestamps + running status + real-time)
+    private var runStatus = 0
+    private fun parseBle(b: ByteArray) {
+        if (b.size < 2) return
+        var i = 1
+        while (i < b.size) {
+            if ((b[i].toInt() and 0x80) != 0) { i++; if (i >= b.size) break }   // timestamp-low byte
+            var st = runStatus
+            if ((b[i].toInt() and 0x80) != 0) { st = b[i].toInt() and 0xFF; i++ }
+            if (st >= 0xF8) continue                 // real-time: ignore, keep running status
+            if (st < 0x80) break                     // junk
+            val type = st and 0xF0
+            if (type == 0xF0) break                  // sysex / system common
+            runStatus = st
+            if (type == 0xC0 || type == 0xD0) {
+                if (i >= b.size) break
+                val d1 = b[i].toInt() and 0xFF; i++
+                emit(st, d1, 0)
+            } else {
+                if (i + 1 >= b.size) break
+                val d1 = b[i].toInt() and 0xFF; i++
+                val d2 = b[i].toInt() and 0xFF; i++
+                emit(st, d1, d2)
+            }
+        }
+    }
+    private fun emit(st: Int, a: Int, b: Int) { jsMidi(st, a, b) }
 
     override fun onDestroy() {
+        wantConnected = false
         stopKeepalive()
         try { if (scanning) scanner?.stopScan(scanCb) } catch (e: Exception) {}
-        try { inputPort?.close() } catch (e: Exception) {}
-        try { midiDevice?.close() } catch (e: Exception) {}
+        try { gatt?.close() } catch (e: Exception) {}
         super.onDestroy()
-    }
-
-    /**
-     * Turn the raw MIDI byte stream Android delivers (clean, de-BLE'd, with running status and
-     * occasional real-time bytes) into individual channel messages for the page's handleMidi().
-     */
-    inner class MidiParser : MidiReceiver() {
-        private var status = 0
-        private var d1 = 0
-        private var need = 0
-        private var have = 0
-
-        override fun onSend(msg: ByteArray?, offset: Int, count: Int, timestamp: Long) {
-            if (msg == null) return
-            var i = offset
-            val end = offset + count
-            while (i < end) {
-                val b = msg[i].toInt() and 0xFF
-                i++
-                if (b >= 0xF8) continue                      // system real-time: ignore
-                if (b >= 0x80) {
-                    if (b >= 0xF0) { status = 0; have = 0; continue }  // system common / sysex: reset
-                    status = b
-                    need = if ((b and 0xF0) == 0xC0 || (b and 0xF0) == 0xD0) 1 else 2
-                    have = 0
-                    continue
-                }
-                if (status == 0) continue                    // data byte with no running status
-                if (have == 0) {
-                    d1 = b; have = 1
-                    if (need == 1) { emit(status, d1, 0); have = 0 }
-                } else {
-                    emit(status, d1, b); have = 0
-                }
-            }
-        }
-
-        private fun emit(st: Int, a: Int, b: Int) {
-            main.post {
-                web.evaluateJavascript("window.__nativeMidi&&window.__nativeMidi($st,$a,$b)", null)
-            }
-        }
     }
 }
