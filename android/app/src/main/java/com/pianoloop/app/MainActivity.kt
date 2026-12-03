@@ -16,7 +16,10 @@ import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -192,13 +195,44 @@ class MainActivity : Activity() {
     }
 
     // ---------------- Direct GATT BLE-MIDI client ----------------
+    private var bondReceiver: BroadcastReceiver? = null
+
     @SuppressLint("MissingPermission")
     private fun connectTo(device: BluetoothDevice) {
         lastDevice = device
         wantConnected = true
         reconnectTries = 0
-        jsStatus("scanning")
-        openGatt(device, false)
+        // Bond (pair) first if needed — the keyboard appears to require an encrypted link to stay
+        // connected (iOS does this automatically). Unbonded connections die at ~30s with GATT 133.
+        if (device.bondState == BluetoothDevice.BOND_BONDED) {
+            jsStatus("scanning"); openGatt(device, false)
+        } else {
+            jsStatus("pairing")
+            registerBondReceiver()
+            try {
+                if (!device.createBond()) { jsStatus("scanning"); openGatt(device, false) }
+            } catch (e: Exception) { jsStatus("scanning"); openGatt(device, false) }
+        }
+    }
+
+    private fun registerBondReceiver() {
+        if (bondReceiver != null) return
+        bondReceiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context, intent: Intent) {
+                if (intent.action != BluetoothDevice.ACTION_BOND_STATE_CHANGED) return
+                val dev = lastDevice ?: return
+                val state = intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, -1)
+                when (state) {
+                    BluetoothDevice.BOND_BONDED -> { unregisterBondReceiver(); if (wantConnected) openGatt(dev, false) }
+                    BluetoothDevice.BOND_NONE -> { jsStatus("Pairing failed — try again") }
+                }
+            }
+        }
+        registerReceiver(bondReceiver, IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED))
+    }
+    private fun unregisterBondReceiver() {
+        bondReceiver?.let { try { unregisterReceiver(it) } catch (e: Exception) {} }
+        bondReceiver = null
     }
 
     @SuppressLint("MissingPermission")
@@ -335,6 +369,7 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         wantConnected = false
         stopKeepalive()
+        unregisterBondReceiver()
         try { if (scanning) scanner?.stopScan(scanCb) } catch (e: Exception) {}
         try { gatt?.close() } catch (e: Exception) {}
         super.onDestroy()

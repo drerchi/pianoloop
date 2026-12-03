@@ -985,6 +985,7 @@ function dropReason(code){ return code!=null&&code!==""&&code!=="-1" ? (DROP_WHY
 window.__nativeMidiStatus = (s)=>{ ensureAudio();                                         // native app reports connection state here
   if(s&&s.indexOf("connected")===0){ connected=true; setStatus("Keyboard connected (app)","on"); toast(s.indexOf("no keepalive")>=0?"Connected (keyboard has no input port)":"Connected"); }
   else if(s==="scanning"){ setStatus("Scanning…"); }
+  else if(s==="pairing"){ setStatus("Pairing…"); toast("Pairing with the keyboard — accept any system prompt"); }
   else if(s&&s.indexOf("reconnecting")===0){ connected=false; allNotesOff();
     const why=dropReason(s.split(":")[1]); setStatus("Reconnecting…"+(why?" ("+why+")":""),"err"); }
   else if(s&&s.indexOf("disconnected")===0){ connected=false; allNotesOff();
