@@ -66,8 +66,11 @@ class MainActivity : Activity() {
     private var pendingWebPerm: PermissionRequest? = null
 
     private val KA = byteArrayOf(0x80.toByte(), 0x80.toByte(), 0xFE.toByte()) // BLE-MIDI Active Sensing
+    // MIDI-spec keepalive rate: a real host streams Active Sensing at least every 300ms. We send ~280ms,
+    // the way an app like Piano World keeps a device alive (our old 2s was far too sparse).
+    private val KA_MS = 280L
     private val keepalive = object : Runnable {
-        override fun run() { writeKeepalive(); main.postDelayed(this, 2000) }
+        override fun run() { writeKeepalive(); main.postDelayed(this, KA_MS) }
     }
 
     private val PAGE_URL = "https://drerchi.github.io/pianoloop/"
@@ -214,7 +217,9 @@ class MainActivity : Activity() {
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                 stopKeepalive()
                 midiChar = null
-                if (wantConnected) { jsStatus("reconnecting"); scheduleReconnect() }
+                // status tells us WHO dropped it: 8=supervision timeout (RF/params), 19=peer (keyboard)
+                // terminated, 22=local host terminated, 0=success/clean.
+                if (wantConnected) { jsStatus("reconnecting:$status"); scheduleReconnect() }
                 else jsStatus("disconnected")
             }
         }
