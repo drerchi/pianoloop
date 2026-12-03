@@ -911,7 +911,7 @@ function metroSched(){ const spb=60/bpm; while(metroNext<ctx.currentTime+0.12){ 
 
 /* ============================ MIDI ============================ */
 const BLE_SERVICE="03b80e5a-ede8-4b33-a751-6ce34ec4c700", BLE_CHAR="7772e5db-3868-4112-a1a9-f2669d106bf3";
-let connected=false, bleDevice=null, bleChar=null, reconnecting=false, bleKeepalive=null, bleCanWrite=false, bleWriteNR=false, bleKAfail=0;
+let connected=false, bleDevice=null, bleChar=null, reconnecting=false, bleKeepalive=null, bleCanWrite=false, bleWriteNR=false, bleWriteWR=false, bleKAfail=0;
 const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform==="MacIntel" && navigator.maxTouchPoints>1);
 function delay(ms){ return new Promise(r=>setTimeout(r,ms)); }
 function setStatus(text,cls){ const p=document.getElementById("statusPill"); p.className="pill"+(cls?" "+cls:""); document.getElementById("statusText").textContent=text; }
@@ -932,22 +932,25 @@ async function openBLE(dev,isRe){ setStatus(isRe?"Reconnecting…":"Connecting�
   if(bleChar){ try{ bleChar.removeEventListener("characteristicvaluechanged",onBleValue); }catch(x){} }
   bleChar=await s.getCharacteristic(BLE_CHAR); await bleChar.startNotifications();
   bleChar.addEventListener("characteristicvaluechanged",onBleValue);
-  const pr=bleChar.properties||{}; bleWriteNR=!!pr.writeWithoutResponse; bleCanWrite=!!(pr.write||pr.writeWithoutResponse);
+  const pr=bleChar.properties||{}; bleWriteWR=!!pr.write; bleWriteNR=!!pr.writeWithoutResponse; bleCanWrite=bleWriteWR||bleWriteNR;
   connected=true; reconnecting=false; if(isRe) allNotesOff(); startKeepalive();
   const nm=(dev.name||"SMK-25"); setStatus(nm+(bleCanWrite?" connected":" (no keepalive)"),"on"); toast(isRe?"Reconnected":(bleCanWrite?"Connected — keepalive on":"Connected (keyboard won't accept keepalive)")); }
 function onBleDisconnect(){ connected=false; stopKeepalive(); allNotesOff(); if(reconnecting) return; reconnecting=true; setStatus("Reconnecting…","err"); reconnectBLE(0); }
 async function reconnectBLE(n){ if(connected){ reconnecting=false; return; } if(!bleDevice){ reconnecting=false; return; }
   if(n>40){ reconnecting=false; setStatus("Disconnected — tap Connect","err"); return; }
   try{ await openBLE(bleDevice,true); }catch(e){ await delay(n<6?200:600); reconnectBLE(n+1); } }  // fast first retries so playing barely hiccups
-// Keepalive: send Active Sensing (a no-op MIDI byte the keyboard ignores) so the keyboard's idle timer never fires and drops the link.
+// Keepalive: send Active Sensing (a no-op MIDI byte the keyboard ignores) so the keyboard's idle timer never fires.
+// Prefer ACKNOWLEDGED writes (writeValue): they force a confirmed round-trip over the link every tick and reject if the
+// keyboard isn't really receiving — fire-and-forget (writeWithoutResponse) can silently go nowhere.
 const KA_PKT=new Uint8Array([0x80,0x80,0xFE]);
 async function pingBLE(){ if(!connected||!bleChar||!bleCanWrite) return;
-  try{ if(bleWriteNR&&bleChar.writeValueWithoutResponse) await bleChar.writeValueWithoutResponse(KA_PKT);
+  try{ if(bleWriteWR&&bleChar.writeValue) await bleChar.writeValue(KA_PKT);
+       else if(bleChar.writeValueWithoutResponse) await bleChar.writeValueWithoutResponse(KA_PKT);
        else await bleChar.writeValue(KA_PKT);
        bleKAfail=0; }
-  catch(e){ if(bleWriteNR){ bleWriteNR=false; return; }           // retry as with-response next tick
-    if(++bleKAfail===3) toast("Keyboard isn't accepting keepalive — may keep dropping (try USB)"); } }
-function startKeepalive(){ stopKeepalive(); bleKAfail=0; if(!bleCanWrite) return; pingBLE(); bleKeepalive=setInterval(pingBLE,4000); } // 4s « the ~30s idle timeout
+  catch(e){ if(bleWriteWR&&bleWriteNR){ bleWriteWR=false; return; }   // ack write refused → drop to without-response next tick
+    if(++bleKAfail===3) toast("Keyboard isn't accepting keepalive — it'll keep dropping (use USB)"); } }
+function startKeepalive(){ stopKeepalive(); bleKAfail=0; if(!bleCanWrite) return; pingBLE(); bleKeepalive=setInterval(pingBLE,3000); } // 3s « the ~30s idle timeout
 function stopKeepalive(){ if(bleKeepalive){ clearInterval(bleKeepalive); bleKeepalive=null; } }
 function onBleValue(e){ parseBLE(e.target.value); }
 function parseBLE(dv){ const b=new Uint8Array(dv.buffer); if(b.length<2) return; let i=1,status=0;
