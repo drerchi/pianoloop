@@ -111,8 +111,10 @@ header{display:flex; flex-wrap:wrap; gap:12px 18px; align-items:center; justify-
 .beat-cat{font-size:10.5px; letter-spacing:1.3px; text-transform:uppercase; color:var(--muted); font-weight:700}
 .knob-grid{display:grid; grid-template-columns:repeat(4,1fr); gap:9px}
 @media (max-width:520px){ .knob-grid{grid-template-columns:repeat(2,1fr)} }
-.knob{border:1px solid var(--line); border-radius:11px; padding:9px 10px; background:var(--surface-2)}
+.knob{border:1px solid var(--line); border-radius:11px; padding:9px 10px; background:var(--surface-2); cursor:pointer; touch-action:manipulation}
 .knob.bound{border-color:color-mix(in srgb,var(--accent-2) 45%,var(--line))}
+.knob.learning{background:var(--warn); border-color:var(--warn); animation:pulse2 .9s infinite}
+.knob.learning .kname,.knob.learning .kcc{color:#2a1c00}
 .knob .kname{font-size:12px; font-weight:600}
 .knob .kbar{height:6px; background:var(--surface-3); border-radius:4px; overflow:hidden; margin:6px 0 4px}
 .knob .kbar span{display:block; height:100%; background:var(--accent-2); transition:width .08s}
@@ -262,7 +264,7 @@ kbd{font-family:"JetBrains Mono",monospace; background:var(--surface-2); border:
   <div class="fold-body">
     <div class="knob-grid" id="knobGrid"></div>
     <div style="margin-top:10px"><button class="btn ghost" id="resetKnobs" style="font-size:12px;padding:6px 10px">Reset knobs</button></div>
-    <p class="note">Turn a knob on the keyboard — it auto-assigns to the next control, then rides it live.</p>
+    <p class="note"><b>Tap a control</b> above, then turn any knob on the keyboard to assign it — or just turn a knob and it auto-takes the next free control. Tap a bound one to re-assign.</p>
   </div>
 </details>
 
@@ -924,17 +926,28 @@ async function openBLE(dev,isRe){ setStatus(isRe?"Reconnecting…":"Connecting�
   const srv=await dev.gatt.connect(); let s=null;
   for(let a=0;a<6;a++){ try{ s=await srv.getPrimaryService(BLE_SERVICE); break; }catch(e){ if(!dev.gatt.connected) throw e; await delay(350); } }
   if(!s){ if(isRe) throw new Error("not ready"); setStatus("Not a MIDI device","err"); toast("Pick the SMK-25 (SMK25 / M-VAVE / MIDI)."); try{dev.gatt.disconnect();}catch(x){} return; }
+  if(bleChar){ try{ bleChar.removeEventListener("characteristicvaluechanged",onBleValue); }catch(x){} }
   bleChar=await s.getCharacteristic(BLE_CHAR); await bleChar.startNotifications();
-  bleChar.addEventListener("characteristicvaluechanged",e=>parseBLE(e.target.value));
+  bleChar.addEventListener("characteristicvaluechanged",onBleValue);
   connected=true; reconnecting=false; setStatus((dev.name||"SMK-25")+" connected","on"); toast(isRe?"Reconnected":"Connected"); }
 function onBleDisconnect(){ connected=false; if(reconnecting) return; reconnecting=true; setStatus("Reconnecting…","err"); reconnectBLE(0); }
 async function reconnectBLE(n){ if(connected){ reconnecting=false; return; } if(!bleDevice){ reconnecting=false; return; }
   if(n>30){ reconnecting=false; setStatus("Disconnected — tap Connect","err"); return; }
   try{ await openBLE(bleDevice,true); }catch(e){ await delay(600); reconnectBLE(n+1); } }
-function parseBLE(dv){ const b=new Uint8Array(dv.buffer); let i=1,status=0;
-  while(i<b.length){ if(b[i]&0x80){ i++; if(i>=b.length) break; } if(b[i]&0x80){ status=b[i]; i++; } const type=status&0xF0;
-    if(type===0x80||type===0x90||type===0xA0||type===0xB0||type===0xE0){ const d1=b[i++],d2=b[i++]; handleMidi(status,d1,d2); }
-    else if(type===0xC0||type===0xD0){ const d1=b[i++]; handleMidi(status,d1,0); } else break; } }
+function onBleValue(e){ parseBLE(e.target.value); }
+function parseBLE(dv){ const b=new Uint8Array(dv.buffer); if(b.length<2) return; let i=1,status=0;
+  while(i<b.length){
+    if(b[i]&0x80){ i++; if(i>=b.length) break; }          // timestamp-low byte precedes each message
+    let st=status;
+    if(b[i]&0x80){ st=b[i]; i++; }                          // new status byte (else running status)
+    if(st>=0xF8){ continue; }                               // system real-time (clock/active-sensing): ignore, keep running status, DON'T abort the packet
+    if(st<0x80){ break; }                                   // no status yet / junk
+    const type=st&0xF0;
+    if(type===0xF0){ break; }                               // sysex / system-common: we don't handle these
+    status=st;                                              // valid channel message → arm running status
+    if(type===0xC0||type===0xD0){ if(i>=b.length) break; const d1=b[i++]; handleMidi(st,d1,0); }
+    else { if(i+1>=b.length) break; const d1=b[i++],d2=b[i++]; handleMidi(st,d1,d2); }
+  } }
 async function connectMIDI(){ ensureAudio();
   if(!navigator.requestMIDIAccess){ toast("No Web MIDI here. On a phone use Connect (Android)."); return; }
   try{ const access=await navigator.requestMIDIAccess({sysex:false});
@@ -976,21 +989,31 @@ const KNOBS=[
   {name:"Octave",apply:v=>{ const o=12+Math.round(v*5)*12; if(o!==octaveBase){ octaveBase=o; renderPiano(); } }},
   {name:"Sound",apply:v=>{ const i=Math.min(5,Math.floor(v*5.999)); if(pads[i]) selectPad(i); }}
 ];
-let knobCC=[null,null,null,null,null,null,null,null];
+let knobCC=[null,null,null,null,null,null,null,null], knobLearn=-1;
 const knobVal=[0.85,0.8,0.29,0.37,1,0.72,0.5,0];
 function loadKnobs(){ try{ const s=JSON.parse(localStorage.getItem("pianoloop_knobs")||"null"); if(Array.isArray(s)&&s.length===8) knobCC=s; }catch(e){} }
 function saveKnobs(){ try{ localStorage.setItem("pianoloop_knobs",JSON.stringify(knobCC)); }catch(e){} }
-function resetKnobs(){ knobCC=[null,null,null,null,null,null,null,null]; saveKnobs(); renderKnobs(); toast("Knobs cleared — turn each knob to re-assign"); }
+function resetKnobs(){ knobCC=[null,null,null,null,null,null,null,null]; knobLearn=-1; saveKnobs(); renderKnobs(); toast("Knobs cleared — tap one, then turn it to assign"); }
 function onIncomingCC(cc,val){
   ensureAudio();
-  let slot=knobCC.indexOf(cc);
-  if(slot<0){ slot=knobCC.indexOf(null); if(slot<0) return; knobCC[slot]=cc; saveKnobs(); }
+  let slot;
+  if(knobLearn>=0){                                   // manual: a tile is armed → bind this CC to it
+    slot=knobLearn; const prev=knobCC.indexOf(cc); if(prev>=0&&prev!==slot) knobCC[prev]=null;
+    knobCC[slot]=cc; knobLearn=-1; saveKnobs(); toast(KNOBS[slot].name+" ← CC "+cc);
+  } else {
+    slot=knobCC.indexOf(cc);                           // already mapped → ride it
+    if(slot<0){ slot=knobCC.indexOf(null); if(slot<0) return; knobCC[slot]=cc; saveKnobs(); } // else auto-assign next free
+  }
   const v=val/127; knobVal[slot]=v; KNOBS[slot].apply(v); renderKnobs();
 }
+function armKnob(i){ knobLearn=(knobLearn===i?-1:i); renderKnobs(); if(knobLearn===i) toast("Turn a knob on the keyboard to assign it to "+KNOBS[i].name); }
 function renderKnobs(){
   const wrap=document.getElementById("knobGrid"); if(!wrap) return; wrap.innerHTML="";
-  KNOBS.forEach((k,i)=>{ const el=document.createElement("div"); el.className="knob"+(knobCC[i]!=null?" bound":"");
-    el.innerHTML=`<div class="kname">${k.name}</div><div class="kbar"><span style="width:${Math.round(knobVal[i]*100)}%"></span></div><div class="kcc">${knobCC[i]!=null?("CC "+knobCC[i]):"turn to bind"}</div>`;
+  KNOBS.forEach((k,i)=>{ const el=document.createElement("div");
+    el.className="knob"+(knobCC[i]!=null?" bound":"")+(knobLearn===i?" learning":"");
+    const label=knobLearn===i?"turn a knob…":(knobCC[i]!=null?("CC "+knobCC[i]+" — tap to re-bind"):"tap, then turn to bind");
+    el.innerHTML=`<div class="kname">${k.name}</div><div class="kbar"><span style="width:${Math.round(knobVal[i]*100)}%"></span></div><div class="kcc">${label}</div>`;
+    el.addEventListener("click",()=>armKnob(i));
     wrap.appendChild(el); });
 }
 
