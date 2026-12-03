@@ -976,6 +976,15 @@ async function connectMIDI(){ ensureAudio();
 function handleMidi(status,d1,d2){ const type=status&0xF0;
   if(type===0x90&&d2>0) onIncomingNote(d1,d2); else if(type===0x80||(type===0x90&&d2===0)) onIncomingNoteOff(d1);
   else if(type===0xB0) onIncomingCC(d1,d2); }
+/* ---- Native Android app bridge (the PianoLoop APK connects via Android's own MIDI stack, which keeps BLE stable) ---- */
+const NATIVE = !!(window.AndroidMidi && typeof window.AndroidMidi.connect==="function");
+window.__nativeMidi = (a,b,c)=>{ try{ handleMidi(a|0,b|0,c|0); }catch(e){} };          // native app pushes decoded MIDI here
+window.__nativeMidiStatus = (s)=>{ ensureAudio();                                         // and connection state here
+  if(s==="connected"){ connected=true; setStatus("Keyboard connected (app)","on"); toast("Connected"); }
+  else if(s==="scanning"){ setStatus("Scanning…"); }
+  else if(s==="disconnected"){ connected=false; allNotesOff(); setStatus("Disconnected — tap Connect","err"); }
+  else if(s){ setStatus(s,"err"); toast(s); } };
+function connectNative(){ ensureAudio(); setStatus("Scanning…"); try{ window.AndroidMidi.connect(); }catch(e){ toast("Native MIDI error"); } }
 function onIncomingNote(midi,vel){
   if(learnTransport){ transportNote=midi; learnTransport=false; saveTransport(); renderTransportBind(); toast("Record button bound"); return; }
   if(learnIndex>=0){ bindPad(learnIndex,midi); learnIndex=-1; renderPads(); toast("Pad bound"); return; }
@@ -1477,8 +1486,9 @@ function initTheme(){ let saved=null; try{ saved=localStorage.getItem("pianoloop
     const dark=cur?cur==="dark":window.matchMedia("(prefers-color-scheme:dark)").matches; const next=dark?"light":"dark";
     document.documentElement.setAttribute("data-theme",next); try{ localStorage.setItem("pianoloop_theme",next); }catch(e){} }); }
 
-document.getElementById("btnBle").addEventListener("click",connectBLE);
+document.getElementById("btnBle").addEventListener("click",()=>{ if(NATIVE) connectNative(); else connectBLE(); });
 document.getElementById("btnMidi").addEventListener("click",connectMIDI);
+if(NATIVE){ const b=document.getElementById("btnBle"); if(b) b.textContent="◎ Connect keyboard"; const m=document.getElementById("btnMidi"); if(m) m.style.display="none"; }
 document.getElementById("primaryBtn").addEventListener("click",doPrimary);
 document.getElementById("playBtn").addEventListener("click",togglePlay);
 document.getElementById("undoBtn").addEventListener("click",undoLayer);
