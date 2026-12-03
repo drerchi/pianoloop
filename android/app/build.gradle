@@ -11,18 +11,17 @@ android {
         applicationId "com.pianoloop.app"
         minSdk 26
         targetSdk 34
-        versionCode 1
-        versionName "1.0"
+        versionCode 2
+        versionName "1.1"
     }
 
     buildTypes {
         debug {
-            // debug-signed → directly sideloadable
+            // Signed with the default Android debug key, which CI caches across builds
+            // (see the workflow) so each new APK installs over the previous one.
         }
         release {
             minifyEnabled false
-            // falls back to the debug signing config so CI can produce an installable release too
-            signingConfig signingConfigs.debug
         }
     }
 

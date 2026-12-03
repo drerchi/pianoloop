@@ -31,6 +31,14 @@ jobs:
           yes | "$SM" --licenses >/dev/null 2>&1 || true
           "$SM" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 
+      # Persist the Android debug signing key across builds so each new APK installs
+      # over the previous one instead of failing with a signature mismatch.
+      - name: Cache debug signing key
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: pianoloop-debug-keystore-v1
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
