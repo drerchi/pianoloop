@@ -337,9 +337,11 @@ kbd{font-family:"JetBrains Mono",monospace; background:var(--surface-2); border:
       <label class="field">Notes/beat <select id="learnSpb"><option>1</option><option selected>2</option><option>4</option></select></label>
       <label class="field">Octave <select id="learnOct"><option>3</option><option selected>4</option><option>5</option></select></label>
       <label class="field">Loop <input type="checkbox" id="learnLoop" checked></label>
+      <label class="field">Backing <input type="checkbox" id="learnBack" checked></label>
+      <label class="field">Wait for me <input type="checkbox" id="learnWait"></label>
     </div>
     <textarea id="learnChart" class="learn-chart" spellcheck="false"></textarea>
-    <p class="note">Solfège (<b>do re mi fa so la si</b>) or letters (C D E…). <b>mi*5</b> repeats, <b>mi:2</b> holds, <b>.</b> rests, <b>do+mi</b> chord, <b>#/b</b> sharp/flat. Set Tempo + Notes/beat so the riff lines up, then <b>Learn</b> and press your bound pad or any key to start.</p>
+    <p class="note">Solfège (<b>do re mi fa so la si</b>) or letters (C D E…). <b>mi*5</b> repeats, <b>mi:2</b> holds, <b>.</b> rests, <b>do+mi</b> chord, <b>#/b</b> sharp/flat. <b>Backing</b> off = notes still fall, no music. <b>Wait for me</b> = each note waits at the key until you press it (no backing). Then <b>Learn</b> and press your bound pad or any key to start.</p>
   </div>
 </details>
 
@@ -785,7 +787,7 @@ function phaseNow(){ if(!ctx) return 0; if(L.state==="defining") return ctx.curr
 
 function noteOn(midi, vel){
   ensureAudio(); if(midi<12||midi>108) return;
-  if(LEARN.armed&&!LEARN.playing) lnStartPlay();
+  if(LEARN.armed){ if(!LEARN.playing) lnStartPlay(); else lnHit(midi); }
   const h = voiceTrigger(activeInst, midi, vel, ctx.currentTime, null);
   (liveVoices[midi]=liveVoices[midi]||[]).push(h);
   recordOn(midi, vel); litKey(midi,true); micCarrierNote(midi,true);
@@ -1291,7 +1293,8 @@ document.getElementById("dlMix").addEventListener("input",()=>applyFxRouting());
 
 /* =================== Learn a song (falling notes) =================== */
 const LEARN={ armed:false, playing:false, notes:[], length:0, t0:0, raf:null, src:null, lanes:{},
-  file:"cumbia_supermerk2", bpm:96, spb:2, baseOct:4, loop:true, lead:2.4, dpr:1 };
+  file:"cumbia_supermerk2", bpm:96, spb:2, baseOct:4, loop:true, lead:2.4, dpr:1,
+  backing:true, wait:false, clock:0, lastReal:0, hit:[] };
 const SOLF={do:0,re:2,mi:4,fa:5,sol:7,so:7,la:9,si:11,ti:11}, LETT={c:0,d:2,e:4,f:5,g:7,a:9,b:11};
 const SOLF_NAME=["do","do#","re","re#","mi","fa","fa#","so","so#","la","la#","si"];
 const DEFAULT_CHART="mi*5 la mi la do do fa mi si . fa mi si . mi*5 la mi la do do fa mi la . fa mi si . fa la . la";
@@ -1321,9 +1324,11 @@ function lnResize(){ const cv=document.getElementById("fall"); if(!cv||!cv.class
 function lnArm(){ ensureAudio();
   if(LEARN.armed){ lnStop(); return; }
   LEARN.bpm=+val("learnBpm"); LEARN.spb=+val("learnSpb"); LEARN.baseOct=+val("learnOct"); LEARN.loop=document.getElementById("learnLoop").checked;
+  LEARN.backing=document.getElementById("learnBack").checked; LEARN.wait=document.getElementById("learnWait").checked;
   LEARN.file=val("learnSong")||"cumbia_supermerk2";
   const c=lnParse(document.getElementById("learnChart").value, LEARN.baseOct, LEARN.bpm, LEARN.spb);
   if(!c.notes.length){ toast("Add some notes first"); return; }
+  c.notes.sort((a,b)=>a.t-b.t);
   LEARN.notes=c.notes; LEARN.length=c.length; LEARN.armed=true; LEARN.playing=false;
   lnFit(); const cv=document.getElementById("fall"); cv.classList.add("on"); lnResize();
   document.getElementById("learnArm").textContent="■ Stop"; document.getElementById("learnArm").classList.add("on");
@@ -1332,8 +1337,20 @@ function lnArm(){ ensureAudio();
   if(LEARN.raf) cancelAnimationFrame(LEARN.raf); LEARN.raf=requestAnimationFrame(lnDraw);
   toast("Press your bound pad or any key to start");
 }
-function lnStartPlay(){ if(!LEARN.armed||LEARN.playing) return; LEARN.playing=true; LEARN.t0=ctx.currentTime+LEARN.lead;
-  lnBuildLanes(); lnPlayBacking(LEARN.t0); }
+function lnStartPlay(){ if(!LEARN.armed||LEARN.playing) return; LEARN.playing=true;
+  LEARN.clock=-LEARN.lead; LEARN.lastReal=ctx.currentTime; LEARN.hit=new Array(LEARN.notes.length).fill(false);
+  lnBuildLanes();
+  if(LEARN.backing && !LEARN.wait){ LEARN.t0=ctx.currentTime+LEARN.lead; lnPlayBacking(LEARN.t0); } }
+function lnGateTime(){ let g=Infinity; const N=LEARN.notes; for(let i=0;i<N.length;i++){ if(!LEARN.hit[i] && N[i].t<g) g=N[i].t; } return g; }
+function lnTick(){ const now=ctx.currentTime; let dt=now-LEARN.lastReal; LEARN.lastReal=now; if(dt<0)dt=0; if(dt>0.12)dt=0.12;
+  if(LEARN.wait && LEARN.clock>=0){ const g=lnGateTime();
+    if(g!==Infinity && LEARN.clock+dt>=g) LEARN.clock=g;                 // hold at the key until pressed
+    else { LEARN.clock+=dt; if(g===Infinity && LEARN.clock>=LEARN.length && LEARN.loop){ LEARN.clock=0; LEARN.hit.fill(false); } }
+  } else LEARN.clock+=dt; }
+function lnHit(pressedMidi){ if(!LEARN.playing||!LEARN.wait) return; const g=lnGateTime(); if(g===Infinity) return;
+  if(LEARN.clock < g-0.15) return;                                       // can't hit before it reaches the key
+  const pc=((pressedMidi%12)+12)%12;
+  for(let i=0;i<LEARN.notes.length;i++){ const n=LEARN.notes[i]; if(!LEARN.hit[i] && Math.abs(n.t-g)<1e-4 && (((n.m%12)+12)%12)===pc){ LEARN.hit[i]=true; break; } } }
 function lnPlayBacking(at){ stopAllBacking(); const f=LEARN.file;
   const go=buf=>{ const s=ctx.createBufferSource(); s.buffer=buf; s.loop=LEARN.loop; s.connect(backingBus); try{s.start(Math.max(at,ctx.currentTime));}catch(e){try{s.start();}catch(_){}} LEARN.src=s; };
   if(backingBuf[f]) return go(backingBuf[f]);
@@ -1354,10 +1371,10 @@ function lnDraw(){ const cv=document.getElementById("fall"); if(!cv||!LEARN.arme
   const targets=new Set();
   if(!LEARN.playing){ g.fillStyle="rgba(255,255,255,.75)"; g.textAlign="center"; g.font=(15*dpr)+"px 'Space Grotesk',sans-serif";
     g.fillText("Press your bound pad or any key to start", W/2, H/2); }
-  else { const e=ctx.currentTime-LEARN.t0;
+  else { lnTick(); const e=LEARN.clock;
     if(e<-0.05){ g.fillStyle="rgba(255,255,255,.85)"; g.font=(44*dpr)+"px 'Space Grotesk',sans-serif"; g.fillText(String(Math.ceil(-e)), W/2, H/2); }
-    const len=LEARN.length||1, k0=Math.floor(e/len)-1;
-    for(let k=k0;k<=k0+2;k++){ for(const n of LEARN.notes){ const T=n.t+(LEARN.loop?k*len:0); if(!LEARN.loop&&k!==0) continue;
+    const len=LEARN.length||1; let iters; if(LEARN.wait) iters=[0]; else if(LEARN.loop){ const k0=Math.floor(e/len)-1; iters=[k0,k0+1,k0+2]; } else iters=[0];
+    for(const k of iters){ for(const n of LEARN.notes){ const T=n.t+((!LEARN.wait&&LEARN.loop)?k*len:0);
       const dt=T-e; if(dt>LEAD||dt<-0.28) continue;
       const L=LEARN.lanes[n.m]; if(!L) continue;
       const p=1-dt/LEAD, yLead=p*lineY, bh=Math.max(14*dpr,(n.d/LEAD)*lineY), w=(L.black?L.w*0.86:L.w*0.9)*dpr, x=L.x*dpr;
@@ -1368,7 +1385,7 @@ function lnDraw(){ const cv=document.getElementById("fall"); if(!cv||!LEARN.arme
       g.beginPath(); g.moveTo(rx+rr,yTop); g.arcTo(rx+rw,yTop,rx+rw,yTop+bh,rr); g.arcTo(rx+rw,yTop+bh,rx,yTop+bh,rr); g.arcTo(rx,yTop+bh,rx,yTop,rr); g.arcTo(rx,yTop,rx+rw,yTop,rr); g.closePath(); g.fill(); g.stroke();
       g.fillStyle="rgba(0,0,0,.8)"; g.font="700 "+(11*dpr)+"px 'JetBrains Mono',monospace"; g.textAlign="center"; g.textBaseline="middle";
       if(bh>16*dpr) g.fillText(lnSolf(n.m), x, yTop+Math.min(bh-9*dpr,13*dpr)); }
-      if(!LEARN.loop) break; }
+    }
   }
   // highlight target keys
   document.querySelectorAll("#piano .ktarget").forEach(k=>{ if(!targets.has(+k.dataset.midi)) k.classList.remove("ktarget"); });
