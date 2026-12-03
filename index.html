@@ -980,8 +980,9 @@ function handleMidi(status,d1,d2){ const type=status&0xF0;
 const NATIVE = !!(window.AndroidMidi && typeof window.AndroidMidi.connect==="function");
 window.__nativeMidi = (a,b,c)=>{ try{ handleMidi(a|0,b|0,c|0); }catch(e){} };          // native app pushes decoded MIDI here
 window.__nativeMidiStatus = (s)=>{ ensureAudio();                                         // and connection state here
-  if(s==="connected"){ connected=true; setStatus("Keyboard connected (app)","on"); toast("Connected"); }
+  if(s&&s.indexOf("connected")===0){ connected=true; setStatus("Keyboard connected (app)","on"); toast(s.indexOf("no keepalive")>=0?"Connected (keyboard has no input port)":"Connected"); }
   else if(s==="scanning"){ setStatus("Scanning…"); }
+  else if(s==="reconnecting"){ connected=false; allNotesOff(); setStatus("Reconnecting…","err"); }
   else if(s==="disconnected"){ connected=false; allNotesOff(); setStatus("Disconnected — tap Connect","err"); }
   else if(s){ setStatus(s,"err"); toast(s); } };
 function connectNative(){ ensureAudio(); setStatus("Scanning…"); try{ window.AndroidMidi.connect(); }catch(e){ toast("Native MIDI error"); } }

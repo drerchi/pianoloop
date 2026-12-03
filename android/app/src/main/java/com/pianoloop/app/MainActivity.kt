@@ -15,6 +15,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.media.midi.MidiDevice
 import android.media.midi.MidiDeviceInfo
+import android.media.midi.MidiInputPort
 import android.media.midi.MidiManager
 import android.media.midi.MidiReceiver
 import android.os.Build
@@ -52,7 +53,24 @@ class MainActivity : Activity() {
     private val found = LinkedHashMap<String, BluetoothDevice>()
     private var scanning = false
     private var midiDevice: MidiDevice? = null
+    private var inputPort: MidiInputPort? = null
+    private var lastDevice: BluetoothDevice? = null
+    private var reconnectTries = 0
+    private var deviceCbRegistered = false
     private var pendingWebPerm: PermissionRequest? = null
+
+    // Keepalive: send Active Sensing (0xFE) to the keyboard so its firmware idle timer never fires.
+    // Native MidiInputPort delivery is reliable, unlike the browser's BLE writes.
+    private val KA = byteArrayOf(0xFE.toByte())
+    private val keepaliveRunnable = object : Runnable {
+        override fun run() {
+            val p = inputPort ?: return
+            try { p.send(KA, 0, 1) } catch (e: Exception) {}
+            main.postDelayed(this, 2000)
+        }
+    }
+    private fun startKeepalive() { main.removeCallbacks(keepaliveRunnable); if (inputPort != null) main.postDelayed(keepaliveRunnable, 2000) }
+    private fun stopKeepalive() { main.removeCallbacks(keepaliveRunnable) }
 
     private val PAGE_URL = "https://drerchi.github.io/pianoloop/"
 
@@ -198,38 +216,67 @@ class MainActivity : Activity() {
     // ---------------- Open as a native MIDI device ----------------
     @SuppressLint("MissingPermission")
     private fun openMidi(device: BluetoothDevice) {
+        lastDevice = device
         jsStatus("scanning")
         val mm = getSystemService(Context.MIDI_SERVICE) as MidiManager
         mm.openBluetoothDevice(device, { md ->
-            if (md == null) { jsStatus("Connect failed"); return@openBluetoothDevice }
+            if (md == null) { jsStatus("Connect failed"); scheduleReconnect(); return@openBluetoothDevice }
             midiDevice = md
             val info = md.info
-            if (info != null && info.outputPortCount > 0) {
-                val out = md.openOutputPort(0)
-                if (out == null) { jsStatus("No MIDI output port"); return@openBluetoothDevice }
-                out.connect(MidiParser())
-                jsStatus("connected")
-            } else {
-                jsStatus("No MIDI output port")
-            }
+            if (info == null || info.outputPortCount <= 0) { jsStatus("No MIDI output port"); return@openBluetoothDevice }
+
+            val out = md.openOutputPort(0)
+            if (out == null) { jsStatus("No MIDI output port"); scheduleReconnect(); return@openBluetoothDevice }
+            out.connect(MidiParser())
+
+            // Open the keyboard's input port so we can send it the keepalive it needs to stay connected.
+            inputPort = if (info.inputPortCount > 0) md.openInputPort(0) else null
+            startKeepalive()
+            reconnectTries = 0
+            jsStatus(if (inputPort != null) "connected" else "connected (no keepalive port)")
         }, main)
 
-        mm.registerDeviceCallback(object : MidiManager.DeviceCallback() {
-            override fun onDeviceRemoved(dev: MidiDeviceInfo) {
-                val cur = midiDevice?.info ?: return
-                if (dev.id == cur.id) jsStatus("disconnected")
-            }
-        }, main)
+        if (!deviceCbRegistered) {
+            mm.registerDeviceCallback(object : MidiManager.DeviceCallback() {
+                override fun onDeviceRemoved(dev: MidiDeviceInfo) {
+                    val cur = midiDevice?.info
+                    if (cur != null && dev.id == cur.id) {
+                        stopKeepalive()
+                        try { inputPort?.close() } catch (e: Exception) {}
+                        inputPort = null
+                        try { midiDevice?.close() } catch (e: Exception) {}
+                        midiDevice = null
+                        jsStatus("reconnecting")
+                        scheduleReconnect()
+                    }
+                }
+            }, main)
+            deviceCbRegistered = true
+        }
+    }
+
+    private fun scheduleReconnect() {
+        val dev = lastDevice ?: return
+        if (reconnectTries >= 20) { jsStatus("disconnected"); return }
+        reconnectTries++
+        main.postDelayed({ if (midiDevice == null) openMidi(dev) }, 1200)
     }
 
     private fun closeMidi() {
+        lastDevice = null
+        reconnectTries = 99
+        stopKeepalive()
+        try { inputPort?.close() } catch (e: Exception) {}
+        inputPort = null
         try { midiDevice?.close() } catch (e: Exception) {}
         midiDevice = null
         jsStatus("disconnected")
     }
 
     override fun onDestroy() {
+        stopKeepalive()
         try { if (scanning) scanner?.stopScan(scanCb) } catch (e: Exception) {}
+        try { inputPort?.close() } catch (e: Exception) {}
         try { midiDevice?.close() } catch (e: Exception) {}
         super.onDestroy()
     }
