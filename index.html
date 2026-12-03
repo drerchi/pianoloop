@@ -125,6 +125,11 @@ details.fold[open]>summary::before{transform:rotate(90deg)}
 details.fold>summary .fold-hint{font-size:11.5px; color:var(--muted); font-weight:400; margin-left:auto}
 details.fold .fold-body{padding:0 clamp(13px,3.5vw,18px) clamp(13px,3.5vw,18px)}
 .field{display:inline-flex; align-items:center; gap:8px; font-size:12.5px; color:var(--muted)}
+.field select{font-size:12.5px; font-family:inherit; background:var(--surface-2); color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:5px 7px}
+.fx-panel{margin-top:12px; padding:11px 12px; border:1px solid var(--line); border-radius:12px; background:var(--surface-2)}
+.fx-panel .beat-cat{margin-bottom:9px}
+.chip.rec{background:var(--warn); border-color:var(--warn); color:#2a1c00}
+.btn.on{background:var(--good); border-color:var(--good); color:#04210e}
 input[type=range]{accent-color:var(--accent); width:min(130px,38vw)}
 .bpm-val{font-family:"JetBrains Mono",monospace; font-weight:600; color:var(--fg); min-width:54px}
 
@@ -255,6 +260,65 @@ kbd{font-family:"JetBrains Mono",monospace; background:var(--surface-2); border:
   </div>
 </details>
 
+<details class="card fold" id="voiceFold">
+  <summary>Voice / Mic FX<span class="fold-hint">autotune · talkbox · live</span></summary>
+  <div class="fold-body">
+    <div class="chip-row" style="gap:12px">
+      <button class="btn" id="micBtn">🎙 Enable mic</button>
+      <label class="field">Input <input type="range" id="micGain" min="0" max="150" value="100"></label>
+      <label class="field">Monitor <input type="range" id="micMon" min="0" max="100" value="80"></label>
+    </div>
+    <p class="note"><b>Use headphones</b> — monitoring your mic through speakers will feed back. Effects run live; turn them on below.</p>
+
+    <div class="chip-row" style="margin-top:10px">
+      <button class="chip" id="fxAuto">Autotune</button>
+      <button class="chip" id="fxTalk">Talkbox</button>
+      <button class="chip" id="fxVerb">Reverb</button>
+      <button class="chip" id="fxDelay">Delay</button>
+      <button class="chip" id="fxDrive">Drive</button>
+    </div>
+
+    <div class="fx-panel" id="autoPanel" hidden>
+      <div class="beat-cat">Autotune</div>
+      <div class="chip-row" style="gap:14px">
+        <label class="field">Key <select id="atKey"></select></label>
+        <label class="field">Scale <select id="atScale">
+          <option value="chromatic">Chromatic</option>
+          <option value="major" selected>Major</option>
+          <option value="minor">Minor</option>
+          <option value="penta">Pentatonic</option>
+        </select></label>
+        <label class="field">Amount <input type="range" id="atAmt" min="0" max="100" value="90"></label>
+        <label class="field">Speed <input type="range" id="atSpeed" min="0" max="100" value="85"></label>
+      </div>
+      <p class="note" id="atRead">Sing a steady note — pitch snaps to the chosen key. Full Amount + Speed = hard T-Pain snap.</p>
+    </div>
+
+    <div class="fx-panel" id="talkPanel" hidden>
+      <div class="beat-cat">Talkbox / Vocoder</div>
+      <div class="chip-row" style="gap:14px">
+        <label class="field">Carrier <select id="tbCarr">
+          <option value="keys" selected>Keyboard notes</option>
+          <option value="voice">Follow my pitch</option>
+          <option value="drone">Drone</option>
+        </select></label>
+        <label class="field">Mix <input type="range" id="tbMix" min="0" max="100" value="100"></label>
+        <label class="field">Bright <input type="range" id="tbBright" min="0" max="100" value="55"></label>
+      </div>
+      <p class="note">Play notes (or an SMK-25) and talk/sing — the keyboard "speaks" your words. Lower <b>Monitor</b> to hear mostly the robot voice.</p>
+    </div>
+
+    <div class="fx-panel" id="delayPanel" hidden>
+      <div class="beat-cat">Delay / Echo</div>
+      <div class="chip-row" style="gap:14px">
+        <label class="field">Time <input type="range" id="dlTime" min="60" max="900" value="320"></label>
+        <label class="field">Feedback <input type="range" id="dlFb" min="0" max="90" value="38"></label>
+        <label class="field">Mix <input type="range" id="dlMix" min="0" max="100" value="35"></label>
+      </div>
+    </div>
+  </div>
+</details>
+
 <section class="card">
   <div class="kb-head">
     <div class="sec-title" style="margin:0"><h2>Keyboard</h2></div>
@@ -284,7 +348,7 @@ kbd{font-family:"JetBrains Mono",monospace; background:var(--surface-2); border:
 <script>
 "use strict";
 /* ============================ AUDIO CORE ============================ */
-let ctx=null, master=null, reverbGain=null, drumBus=null, backingBus=null, noiseBuffer=null, toneFilter=null;
+let ctx=null, master=null, reverbGain=null, drumBus=null, backingBus=null, noiseBuffer=null, toneFilter=null, micBus=null;
 
 function ensureAudio(){
   if(ctx){ if(ctx.state==="suspended") ctx.resume(); return; }
@@ -300,6 +364,7 @@ function ensureAudio(){
   const conv = ctx.createConvolver(); conv.buffer = makeImpulse(2.4,2.6);
   reverbGain = ctx.createGain(); reverbGain.gain.value=0.22; reverbGain.connect(conv); conv.connect(master);
   drumBus = ctx.createGain(); drumBus.gain.value=1.15; drumBus.connect(backingBus);
+  micBus = ctx.createGain(); micBus.gain.value=1.0; micBus.connect(master);   // live mic FX sum
   const len = ctx.sampleRate*2; noiseBuffer = ctx.createBuffer(1,len,ctx.sampleRate);
   const nd = noiseBuffer.getChannelData(0);
   for(let i=0;i<len;i++) nd[i]=Math.random()*2-1;
@@ -697,11 +762,11 @@ function noteOn(midi, vel){
   ensureAudio(); if(midi<12||midi>108) return;
   const h = voiceTrigger(activeInst, midi, vel, ctx.currentTime, null);
   (liveVoices[midi]=liveVoices[midi]||[]).push(h);
-  recordOn(midi, vel); litKey(midi,true);
+  recordOn(midi, vel); litKey(midi,true); micCarrierNote(midi,true);
 }
 function noteOff(midi){
   const arr=liveVoices[midi]; if(arr&&arr.length){ arr.forEach(h=>h.release(ctx.currentTime)); liveVoices[midi]=[]; }
-  recordOff(midi); litKey(midi,false);
+  recordOff(midi); litKey(midi,false); micCarrierNote(midi,false);
 }
 function recordOn(midi, vel){ if(L.state!=="defining"&&L.state!=="overdub") return;
   const n={phase:phaseNow(),note:midi,vel,inst:activeInst,layer:L.layer,dur:null}; L.notes.push(n); L.open[midi]=n; updateMeta(); }
@@ -964,6 +1029,201 @@ const COMPKEYS={a:0,w:1,s:2,e:3,d:4,f:5,t:6,g:7,y:8,h:9,u:10,j:11,k:12,o:13,l:14
 window.addEventListener("keydown",e=>{ if(e.repeat) return; const k=e.key.toLowerCase();
   if(k===" "){ e.preventDefault(); doPrimary(); return; } if(k in COMPKEYS&&!downKeys[k]){ downKeys[k]=true; noteOn(octaveBase+COMPKEYS[k],100); } });
 window.addEventListener("keyup",e=>{ const k=e.key.toLowerCase(); if(k in COMPKEYS&&downKeys[k]){ downKeys[k]=false; noteOff(octaveBase+COMPKEYS[k]); } });
+
+/* =================== Voice / Mic FX =================== */
+const MIC={ on:false, fx:{auto:false,talk:false,verb:false,delay:false,drive:false},
+  at:{key:0,scale:"major",amt:0.9,speed:0.85}, tb:{carr:"keys",mix:1,bright:0.55},
+  notes:new Set(), raf:null, workletReady:null };
+const SCALES={chromatic:[0,1,2,3,4,5,6,7,8,9,10,11],major:[0,2,4,5,7,9,11],minor:[0,2,3,5,7,8,10],penta:[0,3,5,7,10]};
+const ABS_CURVE=(()=>{ const n=1024,c=new Float32Array(n); for(let i=0;i<n;i++){ const x=i/(n-1)*2-1; c[i]=Math.abs(x);} return c; })();
+function val(id){ const e=document.getElementById(id); return e?e.value:0; }
+
+/* granular overlap-add pitch shifter as an AudioWorklet */
+const PITCH_WORKLET=`
+class PitchProcessor extends AudioWorkletProcessor{
+  static get parameterDescriptors(){ return [{name:'ratio',defaultValue:1,minValue:0.5,maxValue:2,automationRate:'k-rate'}]; }
+  constructor(){ super(); this.N=16384; this.buf=new Float32Array(this.N); this.wp=0; this.phase=0; this.grain=Math.max(512,Math.round(sampleRate*0.05)); }
+  read(pos){ const n=this.N,b=this.buf; let p=pos%n; if(p<0)p+=n; const i=Math.floor(p),f=p-i; const a=b[i],c=b[(i+1)%n]; return a+(c-a)*f; }
+  process(inputs,outputs,params){
+    const inp=inputs[0][0], out=outputs[0][0]; if(!out) return true; if(!inp){ out.fill(0); return true; }
+    const r=params.ratio[0], g=this.grain, n=this.N, d=(1-r)/g;
+    for(let i=0;i<out.length;i++){
+      this.buf[this.wp]=inp[i];
+      let ph=this.phase, ph2=ph+0.5; if(ph2>=1)ph2-=1;
+      const w1=0.5-0.5*Math.cos(2*Math.PI*ph), w2=0.5-0.5*Math.cos(2*Math.PI*ph2);
+      out[i]=this.read(this.wp-ph*g)*w1 + this.read(this.wp-ph2*g)*w2;
+      this.phase+=d; if(this.phase>=1)this.phase-=1; else if(this.phase<0)this.phase+=1;
+      if(++this.wp>=n)this.wp=0;
+    }
+    return true;
+  }
+}
+registerProcessor('pitch-shift',PitchProcessor);`;
+function ensurePitchWorklet(){
+  if(MIC.workletReady) return MIC.workletReady;
+  if(!ctx.audioWorklet){ MIC.workletReady=Promise.reject(new Error("no worklet")); return MIC.workletReady; }
+  const url=URL.createObjectURL(new Blob([PITCH_WORKLET],{type:'application/javascript'}));
+  MIC.workletReady=ctx.audioWorklet.addModule(url).finally(()=>{ try{URL.revokeObjectURL(url);}catch(e){} });
+  return MIC.workletReady;
+}
+
+async function enableMic(){
+  ensureAudio();
+  if(MIC.on){ disableMic(); return; }
+  let stream;
+  try{ stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}}); }
+  catch(e){ toast("Mic blocked — allow microphone access in the browser"); return; }
+  MIC.stream=stream;
+  MIC.src=ctx.createMediaStreamSource(stream);
+  MIC.inGain=ctx.createGain(); MIC.inGain.gain.value=(+val('micGain'))/100;
+  MIC.shaper=ctx.createWaveShaper(); MIC.shaper.oversample="2x"; setDriveCurve(0);
+  MIC.proc=ctx.createGain(); MIC.proc.gain.value=1;
+  MIC.monGain=ctx.createGain(); MIC.monGain.gain.value=(+val('micMon'))/100;
+  MIC.analyser=ctx.createAnalyser(); MIC.analyser.fftSize=1024; MIC.detBuf=new Float32Array(MIC.analyser.fftSize);
+  try{ await ensurePitchWorklet(); MIC.pitch=new AudioWorkletNode(ctx,'pitch-shift'); }catch(e){ MIC.pitch=null; }
+  // chain: src -> inGain -> drive -> [detector]; then dry OR pitch(wet) -> proc -> monitor -> micBus
+  MIC.src.connect(MIC.inGain); MIC.inGain.connect(MIC.shaper); MIC.shaper.connect(MIC.analyser);
+  MIC.dryG=ctx.createGain(); MIC.dryG.gain.value=1; MIC.shaper.connect(MIC.dryG); MIC.dryG.connect(MIC.proc);
+  MIC.wetG=ctx.createGain(); MIC.wetG.gain.value=0;
+  if(MIC.pitch){ MIC.shaper.connect(MIC.pitch); MIC.pitch.connect(MIC.wetG); MIC.wetG.connect(MIC.proc); } // shifter only used when autotune on
+  MIC.proc.connect(MIC.monGain); MIC.monGain.connect(micBus);
+  // reverb send
+  MIC.verbSend=ctx.createGain(); MIC.verbSend.gain.value=0; MIC.proc.connect(MIC.verbSend); MIC.verbSend.connect(reverbGain);
+  buildDelay(); buildVocoder();
+  MIC.on=true; const b=document.getElementById("micBtn"); b.textContent="🎙 Mic on — tap to stop"; b.classList.add("on");
+  applyFxRouting(); startDetector();
+  toast("Mic live — use headphones");
+}
+function disableMic(){
+  if(!MIC.on) return;
+  stopDetector();
+  try{ MIC.stream.getTracks().forEach(t=>t.stop()); }catch(e){}
+  [MIC.src,MIC.inGain,MIC.shaper,MIC.dryG,MIC.wetG,MIC.pitch,MIC.proc,MIC.monGain,MIC.verbSend,MIC.delay,MIC.delFb,MIC.delMix,MIC.vocOut,MIC.carrGain,MIC.carrShelf,MIC.sib,MIC.sibGain].forEach(n=>{try{n&&n.disconnect();}catch(e){}});
+  if(MIC.carrOscs) MIC.carrOscs.forEach(c=>{try{c.o.stop();}catch(e){}});
+  MIC.carrOscs=null; MIC.voc=null; MIC.on=false;
+  const b=document.getElementById("micBtn"); b.textContent="🎙 Enable mic"; b.classList.remove("on");
+}
+function setDriveCurve(k){ if(!MIC.shaper) return; const n=1024,c=new Float32Array(n),a=k*55;
+  for(let i=0;i<n;i++){ const x=i/(n-1)*2-1; c[i]= a<0.01 ? x : Math.tanh(x*(1+a))/Math.tanh(1+a); } MIC.shaper.curve=c; }
+
+function buildDelay(){
+  MIC.delay=ctx.createDelay(1.2); MIC.delay.delayTime.value=(+val('dlTime'))/1000;
+  MIC.delFb=ctx.createGain(); MIC.delFb.gain.value=(+val('dlFb'))/100;
+  MIC.delMix=ctx.createGain(); MIC.delMix.gain.value=0;
+  MIC.proc.connect(MIC.delay); MIC.delay.connect(MIC.delFb); MIC.delFb.connect(MIC.delay);
+  MIC.delay.connect(MIC.delMix); MIC.delMix.connect(micBus);
+}
+function buildVocoder(){
+  const bands=[180,250,350,480,650,870,1150,1500,1950,2550,3300,4200,5200];
+  MIC.vocOut=ctx.createGain(); MIC.vocOut.gain.value=0; MIC.vocOut.connect(micBus);
+  MIC.carrGain=ctx.createGain(); MIC.carrGain.gain.value=1;
+  MIC.carrShelf=ctx.createBiquadFilter(); MIC.carrShelf.type="highshelf"; MIC.carrShelf.frequency.value=1800; MIC.carrShelf.gain.value=0;
+  MIC.carrGain.connect(MIC.carrShelf);
+  MIC.voc={bands:[]};
+  bands.forEach(f=>{
+    const mBP=ctx.createBiquadFilter(); mBP.type="bandpass"; mBP.frequency.value=f; mBP.Q.value=5.5;
+    const rect=ctx.createWaveShaper(); rect.curve=ABS_CURVE;
+    const env=ctx.createBiquadFilter(); env.type="lowpass"; env.frequency.value=16;
+    const envAmt=ctx.createGain(); envAmt.gain.value=9;
+    MIC.proc.connect(mBP); mBP.connect(rect); rect.connect(env); env.connect(envAmt);
+    const cBP=ctx.createBiquadFilter(); cBP.type="bandpass"; cBP.frequency.value=f; cBP.Q.value=5.5;
+    const bg=ctx.createGain(); bg.gain.value=0;
+    MIC.carrShelf.connect(cBP); cBP.connect(bg); bg.connect(MIC.vocOut);
+    envAmt.connect(bg.gain);
+    MIC.voc.bands.push({mBP,cBP,bg});
+  });
+  MIC.sib=ctx.createBiquadFilter(); MIC.sib.type="highpass"; MIC.sib.frequency.value=4500;
+  MIC.sibGain=ctx.createGain(); MIC.sibGain.gain.value=0; MIC.proc.connect(MIC.sib); MIC.sib.connect(MIC.sibGain); MIC.sibGain.connect(MIC.vocOut);
+  MIC.carrOscs=[];
+  for(let i=0;i<6;i++){ const o=ctx.createOscillator(); o.type="sawtooth"; o.frequency.value=110;
+    const g=ctx.createGain(); g.gain.value=0; o.connect(g); g.connect(MIC.carrGain); try{o.start();}catch(e){} MIC.carrOscs.push({o,g,midi:null}); }
+}
+function micCarrierNote(midi,on){ if(on) MIC.notes.add(midi); else MIC.notes.delete(midi);
+  if(MIC.on&&MIC.fx.talk&&MIC.tb.carr==="keys") updateCarrier(); }
+function updateCarrier(){
+  if(!MIC.on||!MIC.carrOscs) return; const mode=MIC.tb.carr, oscs=MIC.carrOscs; let notes=[];
+  if(mode==="keys") notes=[...MIC.notes].slice(0,oscs.length);
+  else if(mode==="drone") notes=[45,52,57];
+  oscs.forEach((c,i)=>{ if(mode!=="voice" && i<notes.length){ const f=440*Math.pow(2,(notes[i]-69)/12);
+      c.o.frequency.setTargetAtTime(f,ctx.currentTime,0.02); c.g.gain.setTargetAtTime(0.22+0.28/Math.max(1,notes.length),ctx.currentTime,0.02); c.midi=notes[i]; }
+    else if(mode!=="voice"){ c.g.gain.setTargetAtTime(0,ctx.currentTime,0.04); c.midi=null; } });
+}
+function startDetector(){ if(MIC.raf) return; const loop=()=>{ detectPitch(); MIC.raf=requestAnimationFrame(loop); }; MIC.raf=requestAnimationFrame(loop); }
+function stopDetector(){ if(MIC.raf) cancelAnimationFrame(MIC.raf); MIC.raf=null; }
+function setRatio(r,tau){ if(!MIC.pitch) return; const p=MIC.pitch.parameters.get('ratio'); if(!p) return;
+  try{ p.setTargetAtTime(r,ctx.currentTime,tau||0.02); }catch(e){ try{p.value=r;}catch(_){} } }
+function nearestScaleMidi(m,key,scale){ const sc=SCALES[scale]||SCALES.chromatic; let best=Math.round(m),bd=1e9,base=Math.round(m);
+  for(let mm=base-7;mm<=base+7;mm++){ if(sc.indexOf(((mm-key)%12+12)%12)>=0){ const d=Math.abs(mm-m); if(d<bd){bd=d;best=mm;} } } return best; }
+function autoCorrelate(buf,sr){
+  let n=buf.length,rms=0; for(let i=0;i<n;i++) rms+=buf[i]*buf[i]; rms=Math.sqrt(rms/n); if(rms<0.008) return -1;
+  let r1=0,r2=n-1; const th=0.2;
+  for(let i=0;i<n/2;i++){ if(Math.abs(buf[i])<th){r1=i;break;} }
+  for(let i=1;i<n/2;i++){ if(Math.abs(buf[n-i])<th){r2=n-i;break;} }
+  buf=buf.slice(r1,r2); n=buf.length; if(n<64) return -1;
+  const c=new Float32Array(n);
+  for(let lag=0;lag<n;lag++){ let s=0; for(let i=0;i<n-lag;i++) s+=buf[i]*buf[i+lag]; c[lag]=s; }
+  let d=0; while(d<n-1&&c[d]>c[d+1]) d++;
+  let maxv=-1,maxp=-1; for(let i=d;i<n;i++){ if(c[i]>maxv){maxv=c[i];maxp=i;} }
+  if(maxp<=0) return -1;
+  const x1=c[maxp-1]||0,x2=c[maxp]||0,x3=c[maxp+1]||0,a=(x1+x3-2*x2)/2,b=(x3-x1)/2; let T0=maxp; if(a) T0=maxp-b/(2*a);
+  const f=sr/T0; return (f>60&&f<1200)?f:-1;
+}
+function detectPitch(){
+  if(!MIC.on||!MIC.analyser) return;
+  MIC.analyser.getFloatTimeDomainData(MIC.detBuf);
+  const f0=autoCorrelate(MIC.detBuf,ctx.sampleRate);
+  if(MIC.fx.talk&&MIC.tb.carr==="voice"&&MIC.carrOscs){
+    if(f0>0){ MIC.carrOscs[0].o.frequency.setTargetAtTime(f0,ctx.currentTime,0.03); MIC.carrOscs[0].g.gain.setTargetAtTime(0.55,ctx.currentTime,0.03); }
+    else MIC.carrOscs[0].g.gain.setTargetAtTime(0,ctx.currentTime,0.05);
+    for(let i=1;i<MIC.carrOscs.length;i++) MIC.carrOscs[i].g.gain.setTargetAtTime(0,ctx.currentTime,0.05);
+  }
+  if(MIC.fx.auto&&MIC.pitch){
+    if(f0>0){
+      const midi=69+12*Math.log2(f0/440);
+      const target=nearestScaleMidi(midi,MIC.at.key,MIC.at.scale);
+      const corrected=midi+(target-midi)*MIC.at.amt;
+      let ratio=Math.min(2,Math.max(0.5,Math.pow(2,(corrected-midi)/12)));
+      setRatio(ratio,0.004+(1-MIC.at.speed)*0.18);
+      const r=document.getElementById("atRead"); if(r) r.textContent="♪ "+f0.toFixed(0)+" Hz → "+NOTE_NAMES[((Math.round(target)%12)+12)%12];
+    }
+  } else if(MIC.pitch){ setRatio(1,0.05); }
+}
+function applyFxRouting(){
+  if(!MIC.on) return; const t=ctx.currentTime;
+  const useWet=MIC.fx.auto&&MIC.pitch;
+  if(MIC.dryG) MIC.dryG.gain.setTargetAtTime(useWet?0:1,t,0.03);
+  if(MIC.wetG) MIC.wetG.gain.setTargetAtTime(useWet?1:0,t,0.03);
+  if(MIC.verbSend) MIC.verbSend.gain.setTargetAtTime(MIC.fx.verb?0.35:0,t,0.02);
+  if(MIC.delMix) MIC.delMix.gain.setTargetAtTime(MIC.fx.delay?(+val('dlMix'))/100:0,t,0.02);
+  if(MIC.vocOut) MIC.vocOut.gain.setTargetAtTime(MIC.fx.talk?MIC.tb.mix*0.85:0,t,0.02);
+  if(MIC.sibGain) MIC.sibGain.gain.setTargetAtTime(MIC.fx.talk?MIC.tb.bright*0.22:0,t,0.02);
+  if(MIC.carrShelf) MIC.carrShelf.gain.value=MIC.fx.talk?(MIC.tb.bright*20-4):0;
+  setDriveCurve(MIC.fx.drive?0.6:0);
+  if(MIC.fx.talk) updateCarrier();
+  [["fxAuto","auto"],["fxTalk","talk"],["fxVerb","verb"],["fxDelay","delay"],["fxDrive","drive"]].forEach(([id,k])=>{ const el=document.getElementById(id); if(el) el.classList.toggle("on",MIC.fx[k]); });
+  document.getElementById("autoPanel").hidden=!MIC.fx.auto;
+  document.getElementById("talkPanel").hidden=!MIC.fx.talk;
+  document.getElementById("delayPanel").hidden=!MIC.fx.delay;
+}
+/* ---- Voice/Mic FX wiring ---- */
+(function(){ const K=document.getElementById("atKey"); if(K) NOTE_NAMES.forEach((n,i)=>{ const o=document.createElement("option"); o.value=i; o.textContent=n; K.appendChild(o); }); })();
+document.getElementById("micBtn").addEventListener("click",enableMic);
+document.getElementById("micGain").addEventListener("input",e=>{ if(MIC.inGain) MIC.inGain.gain.value=(+e.target.value)/100; });
+document.getElementById("micMon").addEventListener("input",e=>{ if(MIC.monGain) MIC.monGain.gain.value=(+e.target.value)/100; });
+function fxToggle(id,key){ document.getElementById(id).addEventListener("click",()=>{ if(!MIC.on){ toast("Enable the mic first"); return; }
+  if(key==="auto"&&!MIC.pitch){ toast("Autotune needs a newer browser (AudioWorklet)"); return; }
+  MIC.fx[key]=!MIC.fx[key]; applyFxRouting(); }); }
+fxToggle("fxAuto","auto"); fxToggle("fxTalk","talk"); fxToggle("fxVerb","verb"); fxToggle("fxDelay","delay"); fxToggle("fxDrive","drive");
+document.getElementById("atKey").addEventListener("change",e=>{ MIC.at.key=+e.target.value; });
+document.getElementById("atScale").addEventListener("change",e=>{ MIC.at.scale=e.target.value; });
+document.getElementById("atAmt").addEventListener("input",e=>{ MIC.at.amt=(+e.target.value)/100; });
+document.getElementById("atSpeed").addEventListener("input",e=>{ MIC.at.speed=(+e.target.value)/100; });
+document.getElementById("tbCarr").addEventListener("change",e=>{ MIC.tb.carr=e.target.value; updateCarrier(); });
+document.getElementById("tbMix").addEventListener("input",e=>{ MIC.tb.mix=(+e.target.value)/100; applyFxRouting(); });
+document.getElementById("tbBright").addEventListener("input",e=>{ MIC.tb.bright=(+e.target.value)/100; applyFxRouting(); });
+document.getElementById("dlTime").addEventListener("input",e=>{ if(MIC.delay) MIC.delay.delayTime.setTargetAtTime((+e.target.value)/1000,ctx.currentTime,0.02); });
+document.getElementById("dlFb").addEventListener("input",e=>{ if(MIC.delFb) MIC.delFb.gain.value=(+e.target.value)/100; });
+document.getElementById("dlMix").addEventListener("input",()=>applyFxRouting());
 
 /* ---- misc ---- */
 let toastTimer=null;
