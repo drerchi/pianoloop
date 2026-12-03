@@ -136,11 +136,12 @@ input[type=range]{accent-color:var(--accent); width:min(130px,38vw)}
 .kb-head{display:flex; flex-wrap:wrap; gap:9px; align-items:center; justify-content:space-between; margin-bottom:10px}
 .octrl{display:flex; align-items:center; gap:7px; flex-wrap:wrap}
 .piano{position:relative; height:clamp(130px,26vw,164px); display:flex; user-select:none; touch-action:none; border-radius:11px; overflow:hidden; border:1px solid var(--line)}
-.wkey{position:relative; flex:1; background:linear-gradient(#fff,#eef0f3); border-right:1px solid #cfd3dd; cursor:pointer}
+.wkey{position:relative; flex:1; background:linear-gradient(#fff,#eef0f3); border-right:1px solid #cfd3dd; cursor:pointer; touch-action:none}
 .wkey:last-child{border-right:none}
 .wkey.lit{background:linear-gradient(var(--accent-2),color-mix(in srgb,var(--accent-2) 70%,#fff))}
 .wkey .lbl{position:absolute; bottom:6px; left:0; right:0; text-align:center; font-size:9px; color:#9298a8; pointer-events:none; font-family:"JetBrains Mono",monospace}
-.bkey{position:absolute; top:0; width:4.1%; height:62%; background:linear-gradient(#3a3f4d,#15181f); border-radius:0 0 4px 4px; transform:translateX(-50%); z-index:2; cursor:pointer; box-shadow:0 3px 5px rgba(0,0,0,.4)}
+.bkey{position:absolute; top:0; width:4.1%; height:62%; background:linear-gradient(#3a3f4d,#15181f); border-radius:0 0 4px 4px; transform:translateX(-50%); z-index:2; cursor:pointer; box-shadow:0 3px 5px rgba(0,0,0,.4); touch-action:none}
+.pad,.chip,.btn,.learn,.pad select,.field select,details.fold>summary{touch-action:manipulation}
 .bkey.lit{background:linear-gradient(var(--accent),color-mix(in srgb,var(--accent) 60%,#000))}
 
 .toast{position:fixed; left:50%; bottom:calc(18px + env(safe-area-inset-bottom,0px)); transform:translateX(-50%); background:var(--fg); color:var(--bg); padding:11px 18px; border-radius:11px; font-size:13px; font-weight:600; z-index:50; opacity:0; transition:.25s; pointer-events:none; max-width:90vw; text-align:center}
@@ -268,7 +269,7 @@ kbd{font-family:"JetBrains Mono",monospace; background:var(--surface-2); border:
       <label class="field">Input <input type="range" id="micGain" min="0" max="150" value="100"></label>
       <label class="field">Monitor <input type="range" id="micMon" min="0" max="100" value="80"></label>
     </div>
-    <p class="note"><b>Use headphones</b> — monitoring your mic through speakers will feed back. Effects run live; turn them on below.</p>
+    <p class="note"><b>Use headphones</b> — monitoring your mic through speakers will feed back. Effects run live; turn them on below. With the mic on, the <b>loop Record / Overdub</b> captures your voice too (one bar per overdub).</p>
 
     <div class="chip-row" style="margin-top:10px">
       <button class="chip" id="fxAuto">Autotune</button>
@@ -755,7 +756,7 @@ function drumHit(midi,t){ const m=DRUM_MAP[((midi%12)+12)%12]; if(!m) return; if
 const liveVoices={};
 let activeInst = "grand";
 let octaveBase = 48;
-const L = { notes:[], length:0, state:"empty", recStart:0, anchor:0, nextCycle:0, layer:0, open:{}, timer:null };
+const L = { notes:[], length:0, state:"empty", recStart:0, anchor:0, nextCycle:0, layer:0, open:{}, timer:null, audio:[] };
 function phaseNow(){ if(!ctx) return 0; if(L.state==="defining") return ctx.currentTime-L.recStart; if(L.length>0) return ((ctx.currentTime-L.anchor)%L.length+L.length)%L.length; return 0; }
 
 function noteOn(midi, vel){
@@ -780,20 +781,28 @@ function doPrimary(){ ensureAudio();
   else if(L.state==="playing") startOverdub();
   else if(L.state==="overdub") stopOverdub();
 }
-function startDefining(){ L.notes=[]; L.length=0; L.layer=0; L.open={}; L.recStart=ctx.currentTime; L.state="defining"; render(); toast("Recording…"); }
+function startDefining(){ stopVoiceLayers(); L.notes=[]; L.length=0; L.layer=0; L.open={}; L.audio=[]; L.recStart=ctx.currentTime; L.state="defining"; render();
+  if(MIC.on) beginVoiceCapture(0,null); toast(MIC.on?"Recording (voice + notes)…":"Recording…"); }
 function finishDefining(){ L.length=ctx.currentTime-L.recStart;
-  if(L.length<0.25){ L.length=0; L.state="empty"; L.notes=[]; render(); toast("Too short"); return; }
-  closeOpen(L.length); startPlayback(); toast("Looping — Overdub to add layers"); }
-function startPlayback(){ L.state="playing"; L.anchor=ctx.currentTime+0.04; L.nextCycle=L.anchor; if(L.timer) clearInterval(L.timer); L.timer=setInterval(scheduler,25); render(); }
+  if(L.length<0.25){ if(hasVoiceCapture()) finishVoiceCapture(); L.length=0; L.state="empty"; L.notes=[]; render(); toast("Too short"); return; }
+  closeOpen(L.length);
+  if(hasVoiceCapture()){ MIC.capTarget=Math.floor(L.length*ctx.sampleRate); const b=finishVoiceCapture(); if(b) addVoiceLayer(b,0,0); }
+  startPlayback(); toast("Looping — Overdub to add layers"); }
+function startPlayback(){ L.state="playing"; L.anchor=ctx.currentTime+0.04; L.nextCycle=L.anchor; if(L.timer) clearInterval(L.timer); L.timer=setInterval(scheduler,25); startVoiceLayers(); render(); }
 function scheduler(){ if(L.state!=="playing"&&L.state!=="overdub") return; const now=ctx.currentTime;
   while(L.nextCycle<now+0.18){ for(const n of L.notes){ if(n.dur==null) continue; const st=L.nextCycle+n.phase; const dur=Math.min(n.dur,L.length-n.phase-0.005); voiceTrigger(n.inst,n.note,n.vel,st,st+Math.max(dur,0.04)); } L.nextCycle+=L.length; } }
-function startOverdub(){ L.layer++; L.open={}; L.state="overdub"; render(); toast("Overdub layer "+L.layer); }
-function stopOverdub(){ closeOpen(phaseNow()); L.state="playing"; render(); }
+function startOverdub(){ L.layer++; L.open={}; L.state="overdub"; render();
+  if(MIC.on){ const ph=phaseNow(), lay=L.layer; beginVoiceCapture(L.length,(buf)=>addVoiceLayer(buf,ph,lay)); }
+  toast(MIC.on?"Overdub "+L.layer+" (sing one bar + play)":"Overdub layer "+L.layer); }
+function stopOverdub(){ closeOpen(phaseNow()); if(hasVoiceCapture()) finishVoiceCapture(); L.state="playing"; render(); }
 function togglePlay(){ if(L.length<=0) return;
-  if(L.state==="playing"||L.state==="overdub"){ if(L.state==="overdub") stopOverdub(); clearInterval(L.timer); L.timer=null; L.state="paused"; Object.values(liveVoices).flat().forEach(h=>h.release(ctx.currentTime)); render(); }
+  if(L.state==="playing"||L.state==="overdub"){ if(L.state==="overdub") stopOverdub(); clearInterval(L.timer); L.timer=null; L.state="paused"; stopVoiceLayers(); Object.values(liveVoices).flat().forEach(h=>h.release(ctx.currentTime)); render(); }
   else if(L.state==="paused") startPlayback(); }
-function undoLayer(){ if(L.layer<=0||!L.notes.length) return; const top=L.layer; L.notes=L.notes.filter(n=>n.layer!==top); L.layer--; updateMeta(); if(L.layer===0&&!L.notes.length) clearLoop(); toast("Removed layer "+top); }
-function clearLoop(){ if(L.timer) clearInterval(L.timer); L.timer=null; L.notes=[]; L.length=0; L.layer=0; L.open={}; L.state="empty";
+function undoLayer(){ const hasAudio=L.audio&&L.audio.length; if(L.layer<=0||(!L.notes.length&&!hasAudio)) return; const top=L.layer;
+  L.notes=L.notes.filter(n=>n.layer!==top);
+  if(L.audio){ L.audio.filter(v=>v.layer===top).forEach(stopVoiceLayer); L.audio=L.audio.filter(v=>v.layer!==top); }
+  L.layer--; updateMeta(); if(L.layer===0&&!L.notes.length&&!(L.audio&&L.audio.length)) clearLoop(); toast("Removed layer "+top); }
+function clearLoop(){ if(L.timer) clearInterval(L.timer); L.timer=null; stopVoiceLayers(); L.notes=[]; L.audio=[]; L.length=0; L.layer=0; L.open={}; L.state="empty";
   Object.values(liveVoices).flat().forEach(h=>{try{h.release(ctx?ctx.currentTime:0);}catch(e){}}); render(); }
 
 /* ============================ BACKING ============================ */
@@ -1071,11 +1080,13 @@ async function enableMic(){
   ensureAudio();
   if(MIC.on){ disableMic(); return; }
   let stream;
-  try{ stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}}); }
+  try{ stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1}}); }
   catch(e){ toast("Mic blocked — allow microphone access in the browser"); return; }
   MIC.stream=stream;
+  if(micBus){ micBus.channelCount=2; micBus.channelCountMode="explicit"; micBus.channelInterpretation="speakers"; } // mono mic -> both ears
   MIC.src=ctx.createMediaStreamSource(stream);
   MIC.inGain=ctx.createGain(); MIC.inGain.gain.value=(+val('micGain'))/100;
+  MIC.inGain.channelCount=1; MIC.inGain.channelCountMode="explicit"; MIC.inGain.channelInterpretation="speakers"; // collapse iOS stereo-mic (audio only on left) to mono
   MIC.shaper=ctx.createWaveShaper(); MIC.shaper.oversample="2x"; setDriveCurve(0);
   MIC.proc=ctx.createGain(); MIC.proc.gain.value=1;
   MIC.monGain=ctx.createGain(); MIC.monGain.gain.value=(+val('micMon'))/100;
@@ -1090,6 +1101,9 @@ async function enableMic(){
   // reverb send
   MIC.verbSend=ctx.createGain(); MIC.verbSend.gain.value=0; MIC.proc.connect(MIC.verbSend); MIC.verbSend.connect(reverbGain);
   buildDelay(); buildVocoder();
+  // voice recorder tap (lets the looper capture the mic as an audio layer)
+  try{ MIC.rec=ctx.createScriptProcessor(4096,1,1); MIC.recSink=ctx.createGain(); MIC.recSink.gain.value=0;
+    micBus.connect(MIC.rec); MIC.rec.connect(MIC.recSink); MIC.recSink.connect(master); MIC.rec.onaudioprocess=onVoiceAudio; }catch(e){ MIC.rec=null; }
   MIC.on=true; const b=document.getElementById("micBtn"); b.textContent="🎙 Mic on — tap to stop"; b.classList.add("on");
   applyFxRouting(); startDetector();
   toast("Mic live — use headphones");
@@ -1098,7 +1112,8 @@ function disableMic(){
   if(!MIC.on) return;
   stopDetector();
   try{ MIC.stream.getTracks().forEach(t=>t.stop()); }catch(e){}
-  [MIC.src,MIC.inGain,MIC.shaper,MIC.dryG,MIC.wetG,MIC.pitch,MIC.proc,MIC.monGain,MIC.verbSend,MIC.delay,MIC.delFb,MIC.delMix,MIC.vocOut,MIC.carrGain,MIC.carrShelf,MIC.sib,MIC.sibGain].forEach(n=>{try{n&&n.disconnect();}catch(e){}});
+  MIC.capturing=false; if(MIC.rec){ try{MIC.rec.onaudioprocess=null;}catch(e){} }
+  [MIC.src,MIC.inGain,MIC.shaper,MIC.dryG,MIC.wetG,MIC.pitch,MIC.proc,MIC.monGain,MIC.verbSend,MIC.delay,MIC.delFb,MIC.delMix,MIC.vocOut,MIC.carrGain,MIC.carrShelf,MIC.sib,MIC.sibGain,MIC.rec,MIC.recSink].forEach(n=>{try{n&&n.disconnect();}catch(e){}});
   if(MIC.carrOscs) MIC.carrOscs.forEach(c=>{try{c.o.stop();}catch(e){}});
   MIC.carrOscs=null; MIC.voc=null; MIC.on=false;
   const b=document.getElementById("micBtn"); b.textContent="🎙 Enable mic"; b.classList.remove("on");
@@ -1188,6 +1203,29 @@ function detectPitch(){
     }
   } else if(MIC.pitch){ setRatio(1,0.05); }
 }
+/* ---- voice recording into the looper (synced audio layers) ---- */
+function onVoiceAudio(e){ if(!MIC.capturing) return; const inp=e.inputBuffer.getChannelData(0);
+  MIC.capChunks.push(new Float32Array(inp)); MIC.capLen+=inp.length;
+  if(MIC.capTarget && MIC.capLen>=MIC.capTarget) finishVoiceCapture(); }
+function beginVoiceCapture(targetSec, cb){ if(!MIC.on||!MIC.rec) return false;
+  MIC.capChunks=[]; MIC.capLen=0; MIC.capTarget=targetSec?Math.floor(targetSec*ctx.sampleRate):0; MIC.capCb=cb||null; MIC.capturing=true; return true; }
+function finishVoiceCapture(){ if(!MIC.capturing) return null; MIC.capturing=false;
+  const want=MIC.capTarget||MIC.capLen||1, buf=ctx.createBuffer(1,want,ctx.sampleRate), d=buf.getChannelData(0);
+  let o=0; for(const c of MIC.capChunks){ for(let i=0;i<c.length&&o<want;i++) d[o++]=c[i]; } MIC.capChunks=[];
+  const cb=MIC.capCb; MIC.capCb=null; if(cb) cb(buf); return buf; }
+function hasVoiceCapture(){ return MIC.on && MIC.rec && MIC.capturing; }
+function addVoiceLayer(buffer, offsetPhase, layer){ if(L.length<=0) return;
+  const v={buffer, offsetPhase:((offsetPhase%L.length)+L.length)%L.length, layer, source:null, gain:null};
+  (L.audio=L.audio||[]).push(v); if(L.state==="playing"||L.state==="overdub") startVoiceLayer(v); updateMeta(); }
+function startVoiceLayer(v){ if(!ctx||L.length<=0) return; stopVoiceLayer(v);
+  const s=ctx.createBufferSource(); s.buffer=v.buffer; s.loop=true; s.loopStart=0; s.loopEnd=v.buffer.duration;
+  const g=ctx.createGain(); g.gain.value=1; s.connect(g); g.connect(master);
+  const now=ctx.currentTime+0.06, k=Math.ceil((now-L.anchor-v.offsetPhase)/L.length), t=L.anchor+v.offsetPhase+k*L.length;
+  try{ s.start(t); }catch(e){ try{ s.start(); }catch(_){ } } v.source=s; v.gain=g; }
+function stopVoiceLayer(v){ if(v&&v.source){ try{v.source.stop();}catch(e){} try{v.source.disconnect();}catch(e){} v.source=null; } }
+function startVoiceLayers(){ (L.audio||[]).forEach(startVoiceLayer); }
+function stopVoiceLayers(){ (L.audio||[]).forEach(stopVoiceLayer); }
+
 function applyFxRouting(){
   if(!MIC.on) return; const t=ctx.currentTime;
   const useWet=MIC.fx.auto&&MIC.pitch;
