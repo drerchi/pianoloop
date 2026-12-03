@@ -63,6 +63,7 @@ class MainActivity : Activity() {
     private var lastDevice: BluetoothDevice? = null
     private var wantConnected = false          // user intends to be connected (controls auto-reconnect)
     private var reconnectTries = 0
+    private var lastDrop = -1                   // last BLE disconnect status code (for diagnosis)
     private var pendingWebPerm: PermissionRequest? = null
 
     private val KA = byteArrayOf(0x80.toByte(), 0x80.toByte(), 0xFE.toByte()) // BLE-MIDI Active Sensing
@@ -219,8 +220,9 @@ class MainActivity : Activity() {
                 midiChar = null
                 // status tells us WHO dropped it: 8=supervision timeout (RF/params), 19=peer (keyboard)
                 // terminated, 22=local host terminated, 0=success/clean.
+                lastDrop = status
                 if (wantConnected) { jsStatus("reconnecting:$status"); scheduleReconnect() }
-                else jsStatus("disconnected")
+                else jsStatus("disconnected:$status")
             }
         }
 
@@ -265,10 +267,13 @@ class MainActivity : Activity() {
     private fun scheduleReconnect() {
         val dev = lastDevice ?: return
         if (!wantConnected) return
-        if (reconnectTries >= 30) { jsStatus("disconnected"); return }
         reconnectTries++
-        // autoConnect=true lets Android persist and re-establish the link in the background.
-        main.postDelayed({ if (wantConnected && midiChar == null) openGatt(dev, true) }, 800)
+        if (reconnectTries == 1) {
+            // One background reconnect with autoConnect=true (Android re-establishes when the device
+            // is reachable). No tight close/reopen loop. Give up visibly after ~20s but keep it trying.
+            main.postDelayed({ if (wantConnected && midiChar == null) openGatt(dev, true) }, 600)
+            main.postDelayed({ if (wantConnected && midiChar == null) jsStatus("disconnected:$lastDrop") }, 20000)
+        }
     }
 
     @SuppressLint("MissingPermission")
