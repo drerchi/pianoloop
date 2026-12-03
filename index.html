@@ -799,6 +799,9 @@ function noteOff(midi){
   const arr=liveVoices[midi]; if(arr&&arr.length){ arr.forEach(h=>h.release(ctx.currentTime)); liveVoices[midi]=[]; }
   recordOff(midi); litKey(midi,false); micCarrierNote(midi,false);
 }
+function allNotesOff(){ // panic: release everything (used across a BLE drop so a lost note-off can't hang a note)
+  Object.keys(liveVoices).forEach(m=>{ const arr=liveVoices[m]; if(arr&&arr.length){ try{ arr.forEach(h=>h.release(ctx?ctx.currentTime:0)); }catch(e){} } liveVoices[m]=[]; });
+  document.querySelectorAll("[data-midi].lit").forEach(k=>k.classList.remove("lit")); }
 function recordOn(midi, vel){ if(L.state!=="defining"&&L.state!=="overdub") return;
   const n={phase:phaseNow(),note:midi,vel,inst:activeInst,layer:L.layer,dur:null}; L.notes.push(n); L.open[midi]=n; updateMeta(); }
 function recordOff(midi){ const n=L.open[midi]; if(!n) return; let d=phaseNow()-n.phase; if(L.state==="overdub"&&d<0) d+=L.length; n.dur=Math.max(d,0.03); delete L.open[midi]; }
@@ -908,7 +911,7 @@ function metroSched(){ const spb=60/bpm; while(metroNext<ctx.currentTime+0.12){ 
 
 /* ============================ MIDI ============================ */
 const BLE_SERVICE="03b80e5a-ede8-4b33-a751-6ce34ec4c700", BLE_CHAR="7772e5db-3868-4112-a1a9-f2669d106bf3";
-let connected=false, bleDevice=null, bleChar=null, reconnecting=false;
+let connected=false, bleDevice=null, bleChar=null, reconnecting=false, bleKeepalive=null;
 const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform==="MacIntel" && navigator.maxTouchPoints>1);
 function delay(ms){ return new Promise(r=>setTimeout(r,ms)); }
 function setStatus(text,cls){ const p=document.getElementById("statusPill"); p.className="pill"+(cls?" "+cls:""); document.getElementById("statusText").textContent=text; }
@@ -929,11 +932,15 @@ async function openBLE(dev,isRe){ setStatus(isRe?"Reconnecting…":"Connecting�
   if(bleChar){ try{ bleChar.removeEventListener("characteristicvaluechanged",onBleValue); }catch(x){} }
   bleChar=await s.getCharacteristic(BLE_CHAR); await bleChar.startNotifications();
   bleChar.addEventListener("characteristicvaluechanged",onBleValue);
-  connected=true; reconnecting=false; setStatus((dev.name||"SMK-25")+" connected","on"); toast(isRe?"Reconnected":"Connected"); }
-function onBleDisconnect(){ connected=false; if(reconnecting) return; reconnecting=true; setStatus("Reconnecting…","err"); reconnectBLE(0); }
+  connected=true; reconnecting=false; if(isRe) allNotesOff(); startKeepalive();
+  setStatus((dev.name||"SMK-25")+" connected","on"); toast(isRe?"Reconnected":"Connected"); }
+function onBleDisconnect(){ connected=false; stopKeepalive(); allNotesOff(); if(reconnecting) return; reconnecting=true; setStatus("Reconnecting…","err"); reconnectBLE(0); }
 async function reconnectBLE(n){ if(connected){ reconnecting=false; return; } if(!bleDevice){ reconnecting=false; return; }
-  if(n>30){ reconnecting=false; setStatus("Disconnected — tap Connect","err"); return; }
-  try{ await openBLE(bleDevice,true); }catch(e){ await delay(600); reconnectBLE(n+1); } }
+  if(n>40){ reconnecting=false; setStatus("Disconnected — tap Connect","err"); return; }
+  try{ await openBLE(bleDevice,true); }catch(e){ await delay(n<6?200:600); reconnectBLE(n+1); } }  // fast first retries so playing barely hiccups
+// Keepalive: periodically send Active Sensing to the keyboard. Keeps the BLE link lively (helps the idle/low-traffic drop) and is a no-op MIDI message the keyboard ignores.
+function startKeepalive(){ stopKeepalive(); bleKeepalive=setInterval(()=>{ if(connected&&bleChar){ try{ bleChar.writeValueWithoutResponse(new Uint8Array([0x80,0x80,0xFE])).catch(()=>{}); }catch(e){ try{ bleChar.writeValue(new Uint8Array([0x80,0x80,0xFE])).catch(()=>{}); }catch(e2){} } } },1000); }
+function stopKeepalive(){ if(bleKeepalive){ clearInterval(bleKeepalive); bleKeepalive=null; } }
 function onBleValue(e){ parseBLE(e.target.value); }
 function parseBLE(dv){ const b=new Uint8Array(dv.buffer); if(b.length<2) return; let i=1,status=0;
   while(i<b.length){
@@ -994,25 +1001,28 @@ const knobVal=[0.85,0.8,0.29,0.37,1,0.72,0.5,0];
 function loadKnobs(){ try{ const s=JSON.parse(localStorage.getItem("pianoloop_knobs")||"null"); if(Array.isArray(s)&&s.length===8) knobCC=s; }catch(e){} }
 function saveKnobs(){ try{ localStorage.setItem("pianoloop_knobs",JSON.stringify(knobCC)); }catch(e){} }
 function resetKnobs(){ knobCC=[null,null,null,null,null,null,null,null]; knobLearn=-1; saveKnobs(); renderKnobs(); toast("Knobs cleared — tap one, then turn it to assign"); }
+const knobBars=[];
 function onIncomingCC(cc,val){
   ensureAudio();
-  let slot;
+  let slot, rebind=false;
   if(knobLearn>=0){                                   // manual: a tile is armed → bind this CC to it
     slot=knobLearn; const prev=knobCC.indexOf(cc); if(prev>=0&&prev!==slot) knobCC[prev]=null;
-    knobCC[slot]=cc; knobLearn=-1; saveKnobs(); toast(KNOBS[slot].name+" ← CC "+cc);
+    knobCC[slot]=cc; knobLearn=-1; saveKnobs(); rebind=true; toast(KNOBS[slot].name+" ← CC "+cc);
   } else {
     slot=knobCC.indexOf(cc);                           // already mapped → ride it
-    if(slot<0){ slot=knobCC.indexOf(null); if(slot<0) return; knobCC[slot]=cc; saveKnobs(); } // else auto-assign next free
+    if(slot<0){ slot=knobCC.indexOf(null); if(slot<0) return; knobCC[slot]=cc; saveKnobs(); rebind=true; } // else auto-assign next free
   }
-  const v=val/127; knobVal[slot]=v; KNOBS[slot].apply(v); renderKnobs();
+  const v=val/127; knobVal[slot]=v; KNOBS[slot].apply(v);
+  if(rebind) renderKnobs(); else if(knobBars[slot]) knobBars[slot].style.width=Math.round(v*100)+"%"; // light path: no full DOM rebuild while just riding a knob
 }
 function armKnob(i){ knobLearn=(knobLearn===i?-1:i); renderKnobs(); if(knobLearn===i) toast("Turn a knob on the keyboard to assign it to "+KNOBS[i].name); }
 function renderKnobs(){
-  const wrap=document.getElementById("knobGrid"); if(!wrap) return; wrap.innerHTML="";
+  const wrap=document.getElementById("knobGrid"); if(!wrap) return; wrap.innerHTML=""; knobBars.length=0;
   KNOBS.forEach((k,i)=>{ const el=document.createElement("div");
     el.className="knob"+(knobCC[i]!=null?" bound":"")+(knobLearn===i?" learning":"");
     const label=knobLearn===i?"turn a knob…":(knobCC[i]!=null?("CC "+knobCC[i]+" — tap to re-bind"):"tap, then turn to bind");
     el.innerHTML=`<div class="kname">${k.name}</div><div class="kbar"><span style="width:${Math.round(knobVal[i]*100)}%"></span></div><div class="kcc">${label}</div>`;
+    knobBars[i]=el.querySelector(".kbar span");
     el.addEventListener("click",()=>armKnob(i));
     wrap.appendChild(el); });
 }
