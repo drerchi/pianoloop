@@ -271,6 +271,7 @@ kbd{font-family:"JetBrains Mono",monospace; background:var(--surface-2); border:
   <div class="fold-body">
     <div class="chip-row" style="gap:12px">
       <button class="btn" id="micBtn">🎙 Enable mic</button>
+      <label class="field">Source <select id="micDev"><option value="">Default mic</option></select></label>
       <label class="field">Input <input type="range" id="micGain" min="0" max="150" value="100"></label>
       <label class="field">Monitor <input type="range" id="micMon" min="0" max="100" value="80"></label>
     </div>
@@ -1070,7 +1071,7 @@ window.addEventListener("keyup",e=>{ const k=e.key.toLowerCase(); if(k in COMPKE
 /* =================== Voice / Mic FX =================== */
 const MIC={ on:false, fx:{auto:false,talk:false,verb:false,delay:false,drive:false},
   at:{key:0,scale:"major",amt:0.9,speed:0.85}, tb:{carr:"keys",mix:1,bright:0.55},
-  notes:new Set(), raf:null, workletReady:null };
+  notes:new Set(), raf:null, workletReady:null, dev:"" };
 const SCALES={chromatic:[0,1,2,3,4,5,6,7,8,9,10,11],major:[0,2,4,5,7,9,11],minor:[0,2,3,5,7,8,10],penta:[0,3,5,7,10]};
 const ABS_CURVE=(()=>{ const n=1024,c=new Float32Array(n); for(let i=0;i<n;i++){ const x=i/(n-1)*2-1; c[i]=Math.abs(x);} return c; })();
 function val(id){ const e=document.getElementById(id); return e?e.value:0; }
@@ -1108,9 +1109,13 @@ async function enableMic(){
   ensureAudio();
   if(MIC.on){ disableMic(); return; }
   let stream;
-  try{ stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1}}); }
-  catch(e){ toast("Mic blocked — allow microphone access in the browser"); return; }
+  const au={echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1};
+  if(MIC.dev) au.deviceId={exact:MIC.dev};
+  try{ stream=await navigator.mediaDevices.getUserMedia({audio:au}); }
+  catch(e){ if(MIC.dev){ try{ stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1}}); }catch(e2){} } }
+  if(!stream){ toast("Mic blocked — allow microphone access in the browser"); return; }
   MIC.stream=stream;
+  populateMicDevices();
   if(micBus){ micBus.channelCount=2; micBus.channelCountMode="explicit"; micBus.channelInterpretation="speakers"; } // mono mic -> both ears
   MIC.src=ctx.createMediaStreamSource(stream);
   MIC.inGain=ctx.createGain(); MIC.inGain.gain.value=(+val('micGain'))/100;
@@ -1145,6 +1150,24 @@ function disableMic(){
   if(MIC.carrOscs) MIC.carrOscs.forEach(c=>{try{c.o.stop();}catch(e){}});
   MIC.carrOscs=null; MIC.voc=null; MIC.on=false;
   const b=document.getElementById("micBtn"); b.textContent="🎙 Enable mic"; b.classList.remove("on");
+}
+async function populateMicDevices(){
+  const sel=document.getElementById("micDev"); if(!sel||!navigator.mediaDevices||!navigator.mediaDevices.enumerateDevices) return;
+  let devs=[]; try{ devs=await navigator.mediaDevices.enumerateDevices(); }catch(e){ return; }
+  const ins=devs.filter(d=>d.kind==="audioinput");
+  const cur=MIC.dev;
+  sel.innerHTML="";
+  const d0=document.createElement("option"); d0.value=""; d0.textContent="Default mic"; sel.appendChild(d0);
+  ins.forEach((d,i)=>{ const o=document.createElement("option"); o.value=d.deviceId; o.textContent=d.label||("Microphone "+(i+1)); sel.appendChild(o); });
+  sel.value=cur; if(sel.value!==cur) sel.value="";
+}
+async function switchMicDevice(id){
+  MIC.dev=id;
+  if(!MIC.on) return;
+  const keep={...MIC.fx}; // remember which effects were on
+  disableMic();
+  await enableMic();
+  if(MIC.on){ Object.assign(MIC.fx,keep); applyFxRouting(); } // applyFxRouting re-syncs the chip highlights
 }
 function setDriveCurve(k){ if(!MIC.shaper) return; const n=1024,c=new Float32Array(n),a=k*55;
   for(let i=0;i<n;i++){ const x=i/(n-1)*2-1; c[i]= a<0.01 ? x : Math.tanh(x*(1+a))/Math.tanh(1+a); } MIC.shaper.curve=c; }
@@ -1276,6 +1299,9 @@ function applyFxRouting(){
 document.getElementById("micBtn").addEventListener("click",enableMic);
 document.getElementById("micGain").addEventListener("input",e=>{ if(MIC.inGain) MIC.inGain.gain.value=(+e.target.value)/100; });
 document.getElementById("micMon").addEventListener("input",e=>{ if(MIC.monGain) MIC.monGain.gain.value=(+e.target.value)/100; });
+document.getElementById("micDev").addEventListener("change",e=>{ switchMicDevice(e.target.value); });
+(function(){ const f=document.getElementById("voiceFold"); if(f) f.addEventListener("toggle",()=>{ if(f.open) populateMicDevices(); });
+  if(navigator.mediaDevices) navigator.mediaDevices.addEventListener&&navigator.mediaDevices.addEventListener("devicechange",populateMicDevices); })();
 function fxToggle(id,key){ document.getElementById(id).addEventListener("click",()=>{ if(!MIC.on){ toast("Enable the mic first"); return; }
   if(key==="auto"&&!MIC.pitch){ toast("Autotune needs a newer browser (AudioWorklet)"); return; }
   MIC.fx[key]=!MIC.fx[key]; applyFxRouting(); }); }
