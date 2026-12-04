@@ -633,10 +633,14 @@ INSTRUMENTS.montuno={name:"Montuno Piano",grp:"Keys",color:"#7b5cff",patch:"brig
     ["kb_mazurca","MAZURCA N364","accordion","accordion",true],
     ["kb_monolead","MONOLEAD N364","lead_1_square","analoglead",true],
     ["kb_square","SQUAREWAVE XP10","lead_1_square","square",true],
-    ["kb_busyboy","BUSY BOY N364","lead_2_sawtooth","lead",true],
     ["kb_bird","BIRD XP10","pan_flute","lead",true]
   ];
   list.forEach(([id,name,patch,fb,sus,real])=>{ const o={name,grp:KB,color:KC,patch,fb,sustain:!!sus,gain:0.28,kb:true}; if(real) o.real=real; INSTRUMENTS[id]=o; });
+  // Busy Boy = bright, buzzy, "violin-like" sawtooth cumbia-villera lead (Pibes Chorros / Korg N364 style).
+  // Built from the app's own synth (not a thin GM patch) so it cuts; pairs with the pitch-bend wheel for cumbia scoops.
+  INSTRUMENTS.kb_busyboy={name:"BUSY BOY N364",grp:KB,color:KC,fb:"analoglead",sustain:true,kb:true,gain:0.26,
+    partials:[{type:"sawtooth",gain:0.85},{type:"sawtooth",gain:0.4,detune:11},{type:"square",gain:0.22,detune:-6}],
+    env:{a:0.008,d:0.22,s:0.72,r:0.22},filter:{base:1500,env:3400,q:3.4},verb:0.2,pvib:{rate:5.6,depth:9}};
 })();
 /* playable real 808 drum kit (keys trigger drums) */
 INSTRUMENTS.drumkit={name:"Drum Kit (808)",grp:"Drums",color:"#e0683b",drum:true};
