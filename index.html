@@ -96,6 +96,9 @@ header{display:flex; flex-wrap:wrap; gap:12px 18px; align-items:center; justify-
 .pad .ptop{display:flex; align-items:center; gap:7px; z-index:1}
 .pad .swatch{width:12px;height:12px;border-radius:4px;background:var(--pc);flex:none}
 .pad .pnum{font-size:10.5px; font-weight:700; color:var(--muted)}
+.pad .favstar{margin-left:auto; background:none; border:none; cursor:pointer; font-size:17px; line-height:1; padding:2px 3px; color:var(--muted); transition:color .15s, transform .08s}
+.pad .favstar.on{color:#f0b429}
+.pad .favstar:active{transform:scale(0.85)}
 .pad .pname{font-family:"Space Grotesk",sans-serif; font-weight:600; font-size:clamp(14px,3.6vw,16px); line-height:1.15; z-index:1; flex:1}
 .pad .prow{display:flex; gap:6px; z-index:1; margin-top:auto}
 .pad select{flex:1; min-width:0; font-size:12px; font-family:inherit; background:var(--surface-2); color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:5px 6px}
@@ -243,7 +246,7 @@ kbd{font-family:"JetBrains Mono",monospace; background:var(--surface-2); border:
     <span class="loadbar" id="loadbar"><span class="dot2"></span><span id="loadtext">built-in sounds</span></span>
   </div>
   <div class="pads" id="pads"></div>
-  <p class="note">Tap a pad to switch sound. <b>Learn</b> → press an SMK-25 pad to bind it.</p>
+  <p class="note">Tap a pad to switch sound. <b>Learn</b> → press an SMK-25 pad to bind it. Tap <b>☆</b> to favourite a sound — favourites appear in a <b>★ Favourites</b> group at the top of every sound menu. Your keyboards are under <b>My Keyboards</b>.</p>
 </section>
 
 <details class="card fold">
@@ -617,6 +620,23 @@ INSTRUMENTS.montuno={name:"Montuno Piano",grp:"Keys",color:"#7b5cff",patch:"brig
   const used=new Set(Object.keys(INSTRUMENTS).map(k=>INSTRUMENTS[k].patch).filter(Boolean));
   GM.forEach(([patch,name,grp,fb,sus])=>{ if(used.has(patch)) return; const id="gm_"+patch.replace(/[^a-z0-9]/g,""); if(INSTRUMENTS[id]) return;
     INSTRUMENTS[id]={name,grp,color:GC[grp]||"#9aa0b4",patch,fb,sustain:!!sus,gain:0.28}; });
+})();
+/* ---- My Keyboards: the user's SamplesArgentina .nki set, mapped to the closest real voice.
+       Drop real audio into inst/kb_<id>/ later (via a `real:` set) to upgrade any of these to its exact sound. ---- */
+(function(){ const KB="My Keyboards", KC="#e0a24a";
+  const list=[
+    ["kb_xpiano","XPIANO N364","acoustic_grand_piano","grand",true],
+    ["kb_drawbars","DRAWBARS","drawbar_organ","organ",true],
+    ["kb_tenorsax","TENORSAX N364","tenor_sax","synthbrass",true,"tenorsax"],
+    ["kb_sitar","SITAR Pibes Chorros XP10","sitar","lead",false],
+    ["kb_viola","VIOLA Villera","viola","strings",true],
+    ["kb_mazurca","MAZURCA N364","accordion","accordion",true],
+    ["kb_monolead","MONOLEAD N364","lead_1_square","analoglead",true],
+    ["kb_square","SQUAREWAVE XP10","lead_1_square","square",true],
+    ["kb_busyboy","BUSY BOY N364","lead_2_sawtooth","lead",true],
+    ["kb_bird","BIRD XP10","pan_flute","lead",true]
+  ];
+  list.forEach(([id,name,patch,fb,sus,real])=>{ const o={name,grp:KB,color:KC,patch,fb,sustain:!!sus,gain:0.28,kb:true}; if(real) o.real=real; INSTRUMENTS[id]=o; });
 })();
 /* playable real 808 drum kit (keys trigger drums) */
 INSTRUMENTS.drumkit={name:"Drum Kit (808)",grp:"Drums",color:"#e0683b",drum:true};
@@ -1113,18 +1133,29 @@ function applyMixFromUI(){ if(!ctx) return; const v=document.getElementById("vol
   if(v&&master) master.gain.value=(+v.value)/100; if(b&&backingBus) backingBus.gain.value=(+b.value)/100; }
 function selectPad(i){ activeInst=pads[i].inst; const c=INSTRUMENTS[activeInst]; if(ctx){ if(c&&c.real) loadRealSet(c.real); loadSampleInstrument(activeInst); } renderPads(); updateMeta(); saveSettings(); }
 function bindPad(i,note){ pads.forEach((p,j)=>{ if(j!==i&&p.note===note) p.note=null; }); pads[i].note=note; savePads(); }
+let favs=[];
+function loadFavs(){ try{ const s=JSON.parse(localStorage.getItem("pianoloop_favs")||"null"); if(Array.isArray(s)) favs=s.filter(id=>INSTRUMENTS[id]); }catch(e){} }
+function saveFavs(){ try{ localStorage.setItem("pianoloop_favs",JSON.stringify(favs)); }catch(e){} }
+function isFav(id){ return favs.indexOf(id)>=0; }
+function toggleFav(id){ const i=favs.indexOf(id); if(i>=0) favs.splice(i,1); else favs.push(id); saveFavs(); renderPads(); toast(i>=0?"Removed from favourites":"★ Added to favourites"); }
 function instrOptions(sel){ const groups={}; Object.entries(INSTRUMENTS).forEach(([k,v])=>{ (groups[v.grp]=groups[v.grp]||[]).push([k,v]); });
-  return Object.keys(groups).map(g=>`<optgroup label="${g}">`+groups[g].map(([k,v])=>`<option value="${k}" ${k===sel?"selected":""}>${v.name}</option>`).join("")+`</optgroup>`).join(""); }
+  const opt=(k,v)=>`<option value="${k}" ${k===sel?"selected":""}>${v.name}</option>`;
+  let html="";
+  if(favs.length){ html+=`<optgroup label="★ Favourites">`+favs.map(k=>INSTRUMENTS[k]?opt(k,INSTRUMENTS[k]):"").join("")+`</optgroup>`; }
+  html+=Object.keys(groups).map(g=>`<optgroup label="${g}">`+groups[g].map(([k,v])=>opt(k,v)).join("")+`</optgroup>`).join("");
+  return html; }
 function renderPads(){ const wrap=document.getElementById("pads"); wrap.innerHTML="";
   pads.forEach((p,i)=>{ const cfg=INSTRUMENTS[p.inst]; const el=document.createElement("div");
     el.className="pad"+(activeInst===p.inst?" active":""); el.style.setProperty("--pc",cfg.color);
-    el.innerHTML=`<div class="ptop"><span class="swatch"></span><span class="pnum">PAD ${i+1}</span></div>
+    el.innerHTML=`<div class="ptop"><span class="swatch"></span><span class="pnum">PAD ${i+1}</span>
+        <button class="favstar ${isFav(p.inst)?"on":""}" title="${isFav(p.inst)?"Remove from favourites":"Add to favourites"}" aria-label="Favourite">${isFav(p.inst)?"★":"☆"}</button></div>
       ${p.note!=null?`<span class="bound-note">♪${p.note}</span>`:""}
       <div class="pname">${cfg.name}</div>
       <div class="prow"><select aria-label="Pad ${i+1}">${instrOptions(p.inst)}</select>
         <button class="learn ${learnIndex===i?"learning":(p.note!=null?"bound":"")}">${learnIndex===i?"press…":(p.note!=null?"✓":"Learn")}</button></div>`;
-    el.addEventListener("pointerdown",e=>{ if(e.target.closest("select")||e.target.closest(".learn")) return; selectPad(i); });
+    el.addEventListener("pointerdown",e=>{ if(e.target.closest("select")||e.target.closest(".learn")||e.target.closest(".favstar")) return; selectPad(i); });
     el.querySelector("select").addEventListener("change",e=>{ pads[i].inst=e.target.value; savePads(); activeInst=pads[i].inst; if(ctx) loadSampleInstrument(activeInst); renderPads(); updateMeta(); saveSettings(); });
+    el.querySelector(".favstar").addEventListener("click",ev=>{ ev.stopPropagation(); toggleFav(pads[i].inst); });
     el.querySelector(".learn").addEventListener("click",ev=>{ ev.stopPropagation(); learnIndex=(learnIndex===i?-1:i); renderPads(); if(learnIndex===i) toast("Press an SMK-25 pad to bind"); });
     wrap.appendChild(el); }); }
 function flashPad(i){ const el=document.getElementById("pads").children[i]; if(el) el.animate([{transform:"scale(1)"},{transform:"scale(0.96)"},{transform:"scale(1)"}],{duration:160}); }
@@ -1598,5 +1629,5 @@ let EMBEDDED=false; try{ EMBEDDED=window.top!==window.self; }catch(e){ EMBEDDED=
 if(EMBEDDED){ document.getElementById("frameBanner").hidden=false; setStatus("Preview — host to connect",""); } else if(IS_IOS){ document.getElementById("iosBanner").hidden=false; setStatus("iOS — tap for setup",""); }
 if(samplesBlocked) setLoad("","built-in sounds");
 
-initTheme(); loadPads(); loadSettings(); loadTransport(); loadKnobs(); renderPads(); renderTransportBind(); renderKnobs(); renderBeats(); renderLoopsAll(); renderChords(); renderPiano(); render(); tick();
+initTheme(); loadPads(); loadFavs(); loadSettings(); loadTransport(); loadKnobs(); renderPads(); renderTransportBind(); renderKnobs(); renderBeats(); renderLoopsAll(); renderChords(); renderPiano(); render(); tick();
 </script>
