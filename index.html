@@ -163,6 +163,19 @@ kbd{font-family:"JetBrains Mono",monospace; background:var(--surface-2); border:
 .loadbar .dot2{width:8px;height:8px;border-radius:50%;background:var(--muted)}
 .loadbar.busy .dot2{background:var(--warn); animation:pulse2 .9s infinite}
 .loadbar.ok .dot2{background:var(--good)}
+.chord-grid{display:grid; grid-template-columns:repeat(auto-fill,minmax(132px,1fr)); gap:10px}
+.chordcard{background:var(--surface-2); border:1px solid var(--line); border-radius:13px; padding:10px 10px 12px; cursor:pointer; user-select:none; transition:border-color .15s, transform .08s}
+.chordcard:hover{border-color:var(--accent)}
+.chordcard:active{transform:scale(0.97)}
+.chordcard .chname{font-size:17px; font-weight:700; color:var(--fg)}
+.chordcard .chquality{font-size:11px; color:var(--muted); margin-left:6px; font-weight:500}
+.chordcard .chnotes{font-family:"JetBrains Mono",monospace; font-size:11px; color:var(--accent-2); margin-top:1px}
+.minikbd{position:relative; height:46px; margin-top:9px; display:flex; gap:2px}
+.minikbd .mw{flex:1; background:#f4f4f6; border:1px solid #c9c9d2; border-radius:0 0 4px 4px; position:relative}
+.minikbd .mw.on{background:var(--accent); border-color:var(--accent)}
+.minikbd .mb{position:absolute; top:0; width:11%; height:60%; background:#2a2a33; border-radius:0 0 3px 3px; transform:translateX(-50%); z-index:2}
+.minikbd .mb.on{background:var(--accent-2)}
+[data-theme="dark"] .minikbd .mw{background:#d8d8e0; border-color:#9a9aa6}
 </style>
 
 <header>
@@ -348,6 +361,14 @@ kbd{font-family:"JetBrains Mono",monospace; background:var(--surface-2); border:
   </div>
 </details>
 
+<details class="card fold" id="chordFold">
+  <summary>Beginner chords<span class="fold-hint">how to press each chord</span></summary>
+  <div class="fold-body">
+    <p class="note" style="margin-top:0">Tap any chord to hear it and see the keys light up on the piano below. A chord = press all its coloured keys <b>together</b>. <b>Major</b> sounds happy, <b>minor</b> sounds sad. Start with <b>C</b>, <b>G</b>, <b>Am</b>, <b>F</b> — that's thousands of songs.</p>
+    <div class="chord-grid" id="chordGrid"></div>
+  </div>
+</details>
+
 <section class="card">
   <div class="kb-head">
     <div class="sec-title" style="margin:0"><h2>Keyboard</h2></div>
@@ -369,6 +390,8 @@ kbd{font-family:"JetBrains Mono",monospace; background:var(--surface-2); border:
     <p class="note"><b>Windows / Mac (USB):</b> plug in by USB, tap <b>USB / iOS MIDI</b>.</p>
     <p class="note"><b>Windows (Bluetooth) — set up your device:</b> first <b>pair the keyboard in Windows Bluetooth settings</b> (<i>Settings → Bluetooth &amp; devices → Add device → Bluetooth → pick SMK25 / M-VAVE</i>). This <b>bonds</b> it — an encrypted link — so once it shows as paired, reload this page and tap <b>Connect</b>. <b>After bonding it stays connected and won't drop every ~30 seconds.</b> If it still drops, it wasn't bonded — remove it from Bluetooth settings and add it again.</p>
     <p class="note"><b>iPhone (recommended — stable, no drops):</b> Safari has no Web MIDI, so: (1) install <b>midimittr</b> and connect the keyboard to it (Central → scan → SMK-25); (2) install the <b>Web MIDI Browser</b> app and open <b>drerchi.github.io/pianoloop</b> in it; (3) tap <b>USB / iOS MIDI</b> here. iOS keeps the Bluetooth link rock-solid — the same link your other piano apps use.</p>
+    <p class="note"><b>Pitch wheel:</b> bends held notes up/down (±2 semitones) automatically — no setup needed. Let go and it snaps back to pitch.</p>
+    <p class="note"><b>Settings are remembered:</b> octave, tempo, volumes and your selected sound are saved on this device, so the app opens set up the way you left it.</p>
     <p class="note"><b>Looping:</b> Record → Finish → it repeats → Overdub to stack layers, switching pads as you go. <b>Bind Record button</b> drives the whole cycle from one SMK-25 pad (spacebar on a computer).</p>
     <p class="note">Sounds: real instruments from <a href="https://gleitz.github.io/midi-js-soundfonts/" target="_blank" rel="noopener">FluidR3 GM</a> (CC BY 3.0) via <a href="https://github.com/danigb/soundfont-player" target="_blank" rel="noopener">soundfont-player</a>; real TR-808 drums via <a href="https://github.com/oramics/sampled" target="_blank" rel="noopener">oramics/sampled</a>. Grooves are arranged from these real samples. For full recorded backing, add your own under <b>Your loops</b>.</p>
   </details>
@@ -400,7 +423,7 @@ function ensureAudio(){
   const len = ctx.sampleRate*2; noiseBuffer = ctx.createBuffer(1,len,ctx.sampleRate);
   const nd = noiseBuffer.getChannelData(0);
   for(let i=0;i<len;i++) nd[i]=Math.random()*2-1;
-  preloadInstruments(); loadDrums();
+  preloadInstruments(); loadDrums(); applyMixFromUI();
 }
 function makeImpulse(sec,decay){
   const len=Math.floor(ctx.sampleRate*sec), b=ctx.createBuffer(2,len,ctx.sampleRate);
@@ -670,6 +693,7 @@ function realPlay(setId, cfg, midi, vel, startTime, stopTime, dest){
   let best=set.notes[0]; for(const m of set.notes) if(Math.abs(m-midi)<Math.abs(best-midi)) best=m;
   const buf=bank[best]; if(!buf) return synthVoice(cfg.fb||"grand",midi,vel,startTime,stopTime,dest);
   const src=ctx.createBufferSource(); src.buffer=buf; src.playbackRate.value=Math.pow(2,(midi-best)/12);
+  try{ src.detune.value=pbCents; }catch(e){}
   if(set.loop){ src.loop=true; src.loopStart=0; src.loopEnd=buf.duration; }
   const amp=ctx.createGain();
   const scale=(dest===backingBus && backingBus)? backingBus.gain.value : 1;
@@ -688,9 +712,10 @@ function realPlay(setId, cfg, midi, vel, startTime, stopTime, dest){
     try{ amp.gain.cancelAndHoldAtTime(t); }catch(e){ try{amp.gain.cancelScheduledValues(t);}catch(_){} }
     amp.gain.setTargetAtTime(0.0001,t,r/3); const end=t+r+0.1;
     try{src.stop(end);}catch(e){} if(vib){try{vib.stop(end);}catch(e){}} stopped=true; }
+  function bend(c){ try{ src.detune.setTargetAtTime(c, ctx.currentTime, 0.008); }catch(e){} }
   if(stopTime!=null){ release(set.loop ? stopTime : Math.min(stopTime, startTime+natural)); }
   else if(!set.loop){ try{ src.stop(startTime+natural+0.05); }catch(e){} }  // held one-shot rings out naturally
-  return {release};
+  return {release,bend};
 }
 
 /* ---- unified voice trigger (sample → synth fallback) ---- */
@@ -722,8 +747,8 @@ function synthVoice(instId, midi, vel, startTime, stopTime, dest){
   const v = Math.max(0.05, vel/127);
   const amp = ctx.createGain(); amp.gain.value=0.0001;
   const filt = ctx.createBiquadFilter(); filt.type=cfg.filter.type||"lowpass"; filt.Q.value=cfg.filter.q;
-  const oscs=[];
-  cfg.partials.forEach(p=>{ const o=ctx.createOscillator(); o.type=p.type; o.frequency.value=freq*(p.ratio||1); o.detune.value=p.detune||0;
+  const oscs=[], baseDet=[];
+  cfg.partials.forEach(p=>{ const o=ctx.createOscillator(); o.type=p.type; o.frequency.value=freq*(p.ratio||1); o.detune.value=(p.detune||0)+pbCents; baseDet.push(p.detune||0);
     const g=ctx.createGain(); g.gain.value=p.gain; o.connect(g); g.connect(filt); o.start(startTime); oscs.push(o); });
   filt.connect(amp); amp.connect(dest||master);
   if(cfg.verb>0){ const sg=ctx.createGain(); sg.gain.value=cfg.verb; amp.connect(sg); sg.connect(reverbGain); }
@@ -743,8 +768,9 @@ function synthVoice(instId, midi, vel, startTime, stopTime, dest){
     try{ amp.gain.cancelAndHoldAtTime(t); }catch(err){ try{amp.gain.cancelScheduledValues(t);}catch(e){} }
     amp.gain.setTargetAtTime(0.0001,t,Math.max(e.r/4,0.02));
     const end=t+e.r+0.12; oscs.forEach(o=>{try{o.stop(end);}catch(e){}}); if(lfo){try{lfo.stop(end);}catch(e){}} if(pvib){try{pvib.stop(end);}catch(e){}} stopped=true; }
+  function bend(c){ oscs.forEach((o,i)=>{ try{ o.detune.setTargetAtTime((baseDet[i]||0)+c, ctx.currentTime, 0.008); }catch(e){} }); }
   if(stopTime!=null) release(stopTime);
-  return {release};
+  return {release,bend};
 }
 
 /* ---- drums: real TR-808 samples, synth fallback ---- */
@@ -977,7 +1003,12 @@ async function connectMIDI(){ ensureAudio();
   }catch(err){ if(isPolicyBlock(err)){ showFrameBanner(); setStatus("Blocked in preview","err"); toast("Host the page to use MIDI."); } else { setStatus("MIDI blocked","err"); toast("MIDI failed: "+(err&&err.message||err)); } } }
 function handleMidi(status,d1,d2){ const type=status&0xF0;
   if(type===0x90&&d2>0) onIncomingNote(d1,d2); else if(type===0x80||(type===0x90&&d2===0)) onIncomingNoteOff(d1);
-  else if(type===0xB0) onIncomingCC(d1,d2); }
+  else if(type===0xB0) onIncomingCC(d1,d2);
+  else if(type===0xE0) onPitchBend((d1&0x7f)|((d2&0x7f)<<7)); }
+/* ---- pitch bend wheel (SMK-25): default-assigned, ±2 semitones, rides all held notes ---- */
+let pbCents=0; const PB_RANGE=2;
+function onPitchBend(val){ pbCents=((val-8192)/8192)*PB_RANGE*100;
+  Object.values(liveVoices).forEach(arr=>arr&&arr.forEach(h=>{ if(h&&h.bend) try{ h.bend(pbCents); }catch(e){} })); }
 /* ---- Native Android app bridge (the PianoLoop APK connects via Android's own MIDI stack, which keeps BLE stable) ---- */
 const NATIVE = !!(window.AndroidMidi && typeof window.AndroidMidi.connect==="function");
 window.__nativeMidi = (a,b,c)=>{ try{ handleMidi(a|0,b|0,c|0); }catch(e){} };          // native app pushes decoded MIDI here
@@ -1042,6 +1073,7 @@ function onIncomingCC(cc,val){
   }
   const v=val/127; knobVal[slot]=v; KNOBS[slot].apply(v);
   if(rebind) renderKnobs(); else if(knobBars[slot]) knobBars[slot].style.width=Math.round(v*100)+"%"; // light path: no full DOM rebuild while just riding a knob
+  queueSave();
 }
 function armKnob(i){ knobLearn=(knobLearn===i?-1:i); renderKnobs(); if(knobLearn===i) toast("Turn a knob on the keyboard to assign it to "+KNOBS[i].name); }
 function renderKnobs(){
@@ -1061,7 +1093,25 @@ const DEFAULT_PADS=["grand","rhodes","organ","drumkit","fingerbass","lead"];
 function loadPads(){ let saved=null; try{ saved=JSON.parse(localStorage.getItem("pianoloop_pads")||"null"); }catch(e){}
   if(saved&&Array.isArray(saved)&&saved.length===6&&saved.every(p=>INSTRUMENTS[p.inst])) pads=saved; else pads=DEFAULT_PADS.map(id=>({inst:id,note:null})); }
 function savePads(){ try{ localStorage.setItem("pianoloop_pads",JSON.stringify(pads)); }catch(e){} }
-function selectPad(i){ activeInst=pads[i].inst; const c=INSTRUMENTS[activeInst]; if(ctx){ if(c&&c.real) loadRealSet(c.real); loadSampleInstrument(activeInst); } renderPads(); updateMeta(); }
+
+/* ---- remember mixer / play settings across sessions (esp. the Android app) ---- */
+function loadSettings(){ let s=null; try{ s=JSON.parse(localStorage.getItem("pianoloop_settings")||"null"); }catch(e){} if(!s) return;
+  if(typeof s.oct==="number"&&s.oct>=12&&s.oct<=84) octaveBase=s.oct;
+  if(typeof s.bpm==="number"&&s.bpm>=60&&s.bpm<=185){ bpm=s.bpm; const b=document.getElementById("bpm"); if(b) b.value=bpm; const bv=document.getElementById("bpmVal"); if(bv) bv.textContent=bpm; }
+  if(typeof s.vol==="number"){ const el=document.getElementById("vol"); if(el) el.value=Math.min(100,Math.max(0,s.vol)); }
+  if(typeof s.backVol==="number"){ const el=document.getElementById("backVol"); if(el) el.value=Math.min(100,Math.max(0,s.backVol)); }
+  if(typeof s.activePad==="number"&&pads[s.activePad]) activeInst=pads[s.activePad].inst;
+}
+function saveSettings(){ try{ const vEl=document.getElementById("vol"), bEl=document.getElementById("backVol");
+  localStorage.setItem("pianoloop_settings",JSON.stringify({
+    oct:octaveBase, bpm:bpm,
+    vol:vEl?+vEl.value:85, backVol:bEl?+bEl.value:80,
+    activePad:pads.findIndex(p=>p.inst===activeInst)
+  })); }catch(e){} }
+let _saveT=null; function queueSave(){ clearTimeout(_saveT); _saveT=setTimeout(saveSettings,450); }
+function applyMixFromUI(){ if(!ctx) return; const v=document.getElementById("vol"), b=document.getElementById("backVol");
+  if(v&&master) master.gain.value=(+v.value)/100; if(b&&backingBus) backingBus.gain.value=(+b.value)/100; }
+function selectPad(i){ activeInst=pads[i].inst; const c=INSTRUMENTS[activeInst]; if(ctx){ if(c&&c.real) loadRealSet(c.real); loadSampleInstrument(activeInst); } renderPads(); updateMeta(); saveSettings(); }
 function bindPad(i,note){ pads.forEach((p,j)=>{ if(j!==i&&p.note===note) p.note=null; }); pads[i].note=note; savePads(); }
 function instrOptions(sel){ const groups={}; Object.entries(INSTRUMENTS).forEach(([k,v])=>{ (groups[v.grp]=groups[v.grp]||[]).push([k,v]); });
   return Object.keys(groups).map(g=>`<optgroup label="${g}">`+groups[g].map(([k,v])=>`<option value="${k}" ${k===sel?"selected":""}>${v.name}</option>`).join("")+`</optgroup>`).join(""); }
@@ -1074,10 +1124,40 @@ function renderPads(){ const wrap=document.getElementById("pads"); wrap.innerHTM
       <div class="prow"><select aria-label="Pad ${i+1}">${instrOptions(p.inst)}</select>
         <button class="learn ${learnIndex===i?"learning":(p.note!=null?"bound":"")}">${learnIndex===i?"press…":(p.note!=null?"✓":"Learn")}</button></div>`;
     el.addEventListener("pointerdown",e=>{ if(e.target.closest("select")||e.target.closest(".learn")) return; selectPad(i); });
-    el.querySelector("select").addEventListener("change",e=>{ pads[i].inst=e.target.value; savePads(); activeInst=pads[i].inst; if(ctx) loadSampleInstrument(activeInst); renderPads(); updateMeta(); });
+    el.querySelector("select").addEventListener("change",e=>{ pads[i].inst=e.target.value; savePads(); activeInst=pads[i].inst; if(ctx) loadSampleInstrument(activeInst); renderPads(); updateMeta(); saveSettings(); });
     el.querySelector(".learn").addEventListener("click",ev=>{ ev.stopPropagation(); learnIndex=(learnIndex===i?-1:i); renderPads(); if(learnIndex===i) toast("Press an SMK-25 pad to bind"); });
     wrap.appendChild(el); }); }
 function flashPad(i){ const el=document.getElementById("pads").children[i]; if(el) el.animate([{transform:"scale(1)"},{transform:"scale(0.96)"},{transform:"scale(1)"}],{duration:160}); }
+
+/* ============================ BEGINNER CHORDS ============================ */
+const CHORDS=[
+  {n:"C",q:"major",root:60,iv:[0,4,7]},
+  {n:"G",q:"major",root:67,iv:[0,4,7]},
+  {n:"D",q:"major",root:62,iv:[0,4,7]},
+  {n:"A",q:"major",root:69,iv:[0,4,7]},
+  {n:"E",q:"major",root:64,iv:[0,4,7]},
+  {n:"F",q:"major",root:65,iv:[0,4,7]},
+  {n:"Am",q:"minor",root:69,iv:[0,3,7]},
+  {n:"Em",q:"minor",root:64,iv:[0,3,7]},
+  {n:"Dm",q:"minor",root:62,iv:[0,3,7]},
+  {n:"Bm",q:"minor",root:71,iv:[0,3,7]},
+  {n:"G7",q:"dominant 7th",root:67,iv:[0,4,7,10]},
+  {n:"C7",q:"dominant 7th",root:60,iv:[0,4,7,10]},
+  {n:"Dm7",q:"minor 7th",root:62,iv:[0,3,7,10]},
+  {n:"Cmaj7",q:"major 7th",root:60,iv:[0,4,7,11]}
+];
+function miniKbd(pcs){ const W=[0,2,4,5,7,9,11]; let h='<div class="minikbd">';
+  W.forEach(s=>{ h+=`<div class="mw${pcs.has(s)?" on":""}"></div>`; });
+  [[1,0],[3,1],[6,3],[8,4],[10,5]].forEach(([pc,wb])=>{ h+=`<div class="mb${pcs.has(pc)?" on":""}" style="left:${(wb+1)/7*100}%"></div>`; });
+  return h+'</div>'; }
+function playChord(notes){ ensureAudio(); const t=ctx.currentTime;
+  notes.forEach(m=>{ voiceTrigger(activeInst,m,92,t,t+1.4); litKey(m,true); setTimeout(()=>litKey(m,false),1250); }); }
+function renderChords(){ const wrap=document.getElementById("chordGrid"); if(!wrap) return; wrap.innerHTML="";
+  CHORDS.forEach(ch=>{ const notes=ch.iv.map(x=>ch.root+x), names=ch.iv.map(x=>NOTE_NAMES[(ch.root+x)%12]), pcs=new Set(ch.iv.map(x=>(ch.root+x)%12));
+    const el=document.createElement("div"); el.className="chordcard";
+    el.innerHTML=`<div><span class="chname">${ch.n}</span><span class="chquality">${ch.q}</span></div><div class="chnotes">${names.join(" · ")}</div>${miniKbd(pcs)}`;
+    el.addEventListener("click",()=>playChord(notes));
+    wrap.appendChild(el); }); }
 
 /* ============================ RENDER ============================ */
 const CIRC=2*Math.PI*58;
@@ -1503,11 +1583,11 @@ document.getElementById("undoBtn").addEventListener("click",undoLayer);
 document.getElementById("clearBtn").addEventListener("click",clearLoop);
 document.getElementById("metroBtn").addEventListener("click",toggleMetro);
 document.getElementById("learnTransportBtn").addEventListener("click",()=>{ learnTransport=!learnTransport; renderTransportBind(); if(learnTransport) toast("Press an SMK-25 pad for Record → Stop → Overdub"); });
-document.getElementById("octUp").addEventListener("click",()=>{ octaveBase=Math.min(84,octaveBase+12); renderPiano(); });
-document.getElementById("octDown").addEventListener("click",()=>{ octaveBase=Math.max(12,octaveBase-12); renderPiano(); });
-document.getElementById("bpm").addEventListener("input",e=>{ bpm=+e.target.value; document.getElementById("bpmVal").textContent=bpm; });
-document.getElementById("vol").addEventListener("input",e=>{ if(master) master.gain.value=(+e.target.value)/100; });
-document.getElementById("backVol").addEventListener("input",e=>{ if(backingBus) backingBus.gain.value=(+e.target.value)/100; });
+document.getElementById("octUp").addEventListener("click",()=>{ octaveBase=Math.min(84,octaveBase+12); renderPiano(); saveSettings(); });
+document.getElementById("octDown").addEventListener("click",()=>{ octaveBase=Math.max(12,octaveBase-12); renderPiano(); saveSettings(); });
+document.getElementById("bpm").addEventListener("input",e=>{ bpm=+e.target.value; document.getElementById("bpmVal").textContent=bpm; queueSave(); });
+document.getElementById("vol").addEventListener("input",e=>{ if(master) master.gain.value=(+e.target.value)/100; queueSave(); });
+document.getElementById("backVol").addEventListener("input",e=>{ if(backingBus) backingBus.gain.value=(+e.target.value)/100; queueSave(); });
 document.getElementById("loopFile").addEventListener("change",e=>{ addLoopFiles(e.target.files); e.target.value=""; });
 document.getElementById("loopUrlBtn").addEventListener("click",()=>{ const u=document.getElementById("loopUrl").value.trim(); if(u) addLoopURL(u); });
 document.getElementById("resetKnobs").addEventListener("click",resetKnobs);
@@ -1518,5 +1598,5 @@ let EMBEDDED=false; try{ EMBEDDED=window.top!==window.self; }catch(e){ EMBEDDED=
 if(EMBEDDED){ document.getElementById("frameBanner").hidden=false; setStatus("Preview — host to connect",""); } else if(IS_IOS){ document.getElementById("iosBanner").hidden=false; setStatus("iOS — tap for setup",""); }
 if(samplesBlocked) setLoad("","built-in sounds");
 
-initTheme(); loadPads(); loadTransport(); loadKnobs(); renderPads(); renderTransportBind(); renderKnobs(); renderBeats(); renderLoopsAll(); renderPiano(); render(); tick();
+initTheme(); loadPads(); loadSettings(); loadTransport(); loadKnobs(); renderPads(); renderTransportBind(); renderKnobs(); renderBeats(); renderLoopsAll(); renderChords(); renderPiano(); render(); tick();
 </script>
