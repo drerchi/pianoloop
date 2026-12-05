@@ -249,6 +249,18 @@ kbd{font-family:"JetBrains Mono",monospace; background:var(--surface-2); border:
   <p class="note">Tap a pad to switch sound. <b>Learn</b> → press an SMK-25 pad to bind it. Tap <b>☆</b> to favourite a sound — favourites appear in a <b>★ Favourites</b> group at the top of every sound menu. Your keyboards are under <b>My Keyboards</b>.</p>
 </section>
 
+<details class="card fold" id="extFold">
+  <summary>External sound<span class="fold-hint">looper into World Piano (MIDI out)</span></summary>
+  <div class="fold-body">
+    <label class="field" style="gap:9px"><input type="checkbox" id="extSound"> <b>Use another app's sound</b> — mute PianoLoop's own keyboard; it becomes a MIDI looper</label>
+    <div class="chip-row" style="gap:12px; margin-top:12px">
+      <label class="field">Send to <select id="midiOutDev" style="min-width:160px"><option value="">— choose destination app —</option></select></label>
+      <label class="field">Live keys thru <input type="checkbox" id="midiThru"></label>
+    </div>
+    <p class="note"><b>On iPhone, all in one place:</b> (1) connect the SMK-25 to <b>midimittr</b>; (2) open PianoLoop in the <b>Web MIDI Browser</b> app and tap <b>USB / iOS MIDI</b>; (3) tick <b>Use another app's sound</b> and pick <b>World Piano</b> under <i>Send to</i>. Now record a loop — it plays back through World Piano's sound. Leave <b>Live keys thru</b> off if World Piano already hears the keyboard directly (avoids doubled notes); turn it on only if World Piano should get the keys solely from PianoLoop.</p>
+  </div>
+</details>
+
 <details class="card fold">
   <summary>Backing<span class="fold-hint">real tracks · by genre</span></summary>
   <div class="fold-body">
@@ -843,7 +855,7 @@ function phaseNow(){ if(!ctx) return 0; if(L.state==="defining") return ctx.curr
 function noteOn(midi, vel){
   ensureAudio(); if(midi<12||midi>108) return;
   if(LEARN.armed){ if(!LEARN.playing) lnStartPlay(); else lnHit(midi); }
-  const h = voiceTrigger(activeInst, midi, vel, ctx.currentTime, null);
+  const h = extSound ? {release(){},bend(){}} : voiceTrigger(activeInst, midi, vel, ctx.currentTime, null);  // extSound: World Piano makes the sound
   (liveVoices[midi]=liveVoices[midi]||[]).push(h);
   recordOn(midi, vel); litKey(midi,true); micCarrierNote(midi,true);
 }
@@ -853,6 +865,7 @@ function noteOff(midi){
 }
 function allNotesOff(){ // panic: release everything (used across a BLE drop so a lost note-off can't hang a note)
   Object.keys(liveVoices).forEach(m=>{ const arr=liveVoices[m]; if(arr&&arr.length){ try{ arr.forEach(h=>h.release(ctx?ctx.currentTime:0)); }catch(e){} } liveVoices[m]=[]; });
+  if(extSound) allMidiOff();
   document.querySelectorAll("[data-midi].lit").forEach(k=>k.classList.remove("lit")); }
 function recordOn(midi, vel){ if(L.state!=="defining"&&L.state!=="overdub") return;
   const n={phase:phaseNow(),note:midi,vel,inst:activeInst,layer:L.layer,dur:null}; L.notes.push(n); L.open[midi]=n; updateMeta(); }
@@ -875,7 +888,8 @@ function finishDefining(){ L.length=ctx.currentTime-L.recStart;
   startPlayback(); toast("Looping — Overdub to add layers"); }
 function startPlayback(){ L.state="playing"; L.anchor=ctx.currentTime+0.04; L.nextCycle=L.anchor; if(L.timer) clearInterval(L.timer); L.timer=setInterval(scheduler,25); startVoiceLayers(); render(); }
 function scheduler(){ if(L.state!=="playing"&&L.state!=="overdub") return; const now=ctx.currentTime;
-  while(L.nextCycle<now+0.18){ for(const n of L.notes){ if(n.dur==null) continue; const st=L.nextCycle+n.phase; const dur=Math.min(n.dur,L.length-n.phase-0.005); voiceTrigger(n.inst,n.note,n.vel,st,st+Math.max(dur,0.04)); } L.nextCycle+=L.length; } }
+  while(L.nextCycle<now+0.18){ for(const n of L.notes){ if(n.dur==null) continue; const st=L.nextCycle+n.phase; const dur=Math.min(n.dur,L.length-n.phase-0.005);
+    if(extSound) sendLoopNote(n.note,n.vel,st,st+Math.max(dur,0.04)); else voiceTrigger(n.inst,n.note,n.vel,st,st+Math.max(dur,0.04)); } L.nextCycle+=L.length; } }
 function startOverdub(){ L.layer++; L.open={}; L.state="overdub"; render();
   if(MIC.on){ const ph=phaseNow(), lay=L.layer; beginVoiceCapture(L.length,(buf)=>addVoiceLayer(buf,ph,lay)); }
   toast(MIC.on?"Overdub "+L.layer+" (sing one bar + play)":"Overdub layer "+L.layer); }
@@ -1020,12 +1034,14 @@ function parseBLE(dv){ const b=new Uint8Array(dv.buffer); if(b.length<2) return;
   } }
 async function connectMIDI(){ ensureAudio();
   if(!navigator.requestMIDIAccess){ toast("No Web MIDI in this browser. On iPhone open this page in the ‘Web MIDI Browser’ app (+ midimittr)."); return; }
-  try{ const access=await navigator.requestMIDIAccess({sysex:false});
+  try{ const access=await navigator.requestMIDIAccess({sysex:false}); midiAccess=access;
     const bind=()=>{ let n=0; access.inputs.forEach(inp=>{ inp.onmidimessage=m=>handleMidi(m.data[0],m.data[1],m.data[2]||0); n++; });
-      if(n){ connected=true; setStatus(n+" MIDI input"+(n>1?"s":"")+" ready","on"); toast("MIDI ready"); } else setStatus("No MIDI inputs","err"); };
+      if(n){ connected=true; setStatus(n+" MIDI input"+(n>1?"s":"")+" ready","on"); toast("MIDI ready"); } else setStatus("No MIDI inputs","err");
+      populateMidiOutputs(); };
     bind(); access.onstatechange=bind;
   }catch(err){ if(isPolicyBlock(err)){ showFrameBanner(); setStatus("Blocked in preview","err"); toast("Host the page to use MIDI."); } else { setStatus("MIDI blocked","err"); toast("MIDI failed: "+(err&&err.message||err)); } } }
 function handleMidi(status,d1,d2){ const type=status&0xF0;
+  if(extSound&&midiThru&&status>=0x80&&status<0xF0) sendMidiOut([status,d1,d2]);   // live pass-through to the external app
   if(type===0x90&&d2>0) onIncomingNote(d1,d2); else if(type===0x80||(type===0x90&&d2===0)) onIncomingNoteOff(d1);
   else if(type===0xB0) onIncomingCC(d1,d2);
   else if(type===0xE0) onPitchBend((d1&0x7f)|((d2&0x7f)<<7)); }
@@ -1033,6 +1049,21 @@ function handleMidi(status,d1,d2){ const type=status&0xF0;
 let pbCents=0; const PB_RANGE=2;
 function onPitchBend(val){ pbCents=((val-8192)/8192)*PB_RANGE*100;
   Object.values(liveVoices).forEach(arr=>arr&&arr.forEach(h=>{ if(h&&h.bend) try{ h.bend(pbCents); }catch(e){} })); }
+
+/* ---- External sound (MIDI OUT): act as a MIDI looper into another app (e.g. World Piano on iPhone).
+       When on, PianoLoop's own keyboard voices are muted; live keys optionally pass through, and loop
+       playback is sent out as scheduled MIDI so World Piano makes the sound for both. ---- */
+let midiAccess=null, midiOut=null, extSound=false, midiThru=false, savedMidiOutId="";
+function sendMidiOut(data,ts){ if(!midiOut) return; try{ ts!=null?midiOut.send(data,ts):midiOut.send(data); }catch(e){} }
+function sendLoopNote(note,vel,startCtx,stopCtx){ if(!midiOut||!ctx) return; const cnow=ctx.currentTime;
+  const onMs=Math.max(0,(startCtx-cnow)*1000), offMs=Math.max(onMs+5,(stopCtx-cnow)*1000);  // dispatch at real time (robust even if Web MIDI ignores timestamps)
+  setTimeout(()=>sendMidiOut([0x90,note,vel]),onMs); setTimeout(()=>sendMidiOut([0x80,note,0]),offMs); }
+function allMidiOff(){ if(midiOut) for(let c=0;c<16;c++) sendMidiOut([0xB0|c,123,0]); }
+function setMidiOut(id){ savedMidiOutId=id; midiOut=null; if(midiAccess&&id) midiAccess.outputs.forEach(o=>{ if(o.id===id) midiOut=o; }); }
+function populateMidiOutputs(){ const sel=document.getElementById("midiOutDev"); if(!sel||!midiAccess) return;
+  const cur=midiOut?midiOut.id:savedMidiOutId; let html='<option value="">— choose destination app —</option>';
+  midiAccess.outputs.forEach(o=>{ html+=`<option value="${o.id}" ${o.id===cur?"selected":""}>${(o.name||o.id)}</option>`; });
+  sel.innerHTML=html; if(cur) setMidiOut(cur); }
 /* ---- Native Android app bridge (the PianoLoop APK connects via Android's own MIDI stack, which keeps BLE stable) ---- */
 const NATIVE = !!(window.AndroidMidi && typeof window.AndroidMidi.connect==="function");
 window.__nativeMidi = (a,b,c)=>{ try{ handleMidi(a|0,b|0,c|0); }catch(e){} };          // native app pushes decoded MIDI here
@@ -1125,12 +1156,16 @@ function loadSettings(){ let s=null; try{ s=JSON.parse(localStorage.getItem("pia
   if(typeof s.vol==="number"){ const el=document.getElementById("vol"); if(el) el.value=Math.min(100,Math.max(0,s.vol)); }
   if(typeof s.backVol==="number"){ const el=document.getElementById("backVol"); if(el) el.value=Math.min(100,Math.max(0,s.backVol)); }
   if(typeof s.activePad==="number"&&pads[s.activePad]) activeInst=pads[s.activePad].inst;
+  if(s.extSound){ extSound=true; const el=document.getElementById("extSound"); if(el) el.checked=true; }
+  if(s.midiThru){ midiThru=true; const el=document.getElementById("midiThru"); if(el) el.checked=true; }
+  if(typeof s.midiOutId==="string"&&s.midiOutId) savedMidiOutId=s.midiOutId;
 }
 function saveSettings(){ try{ const vEl=document.getElementById("vol"), bEl=document.getElementById("backVol");
   localStorage.setItem("pianoloop_settings",JSON.stringify({
     oct:octaveBase, bpm:bpm,
     vol:vEl?+vEl.value:85, backVol:bEl?+bEl.value:80,
-    activePad:pads.findIndex(p=>p.inst===activeInst)
+    activePad:pads.findIndex(p=>p.inst===activeInst),
+    extSound:extSound, midiThru:midiThru, midiOutId:savedMidiOutId
   })); }catch(e){} }
 let _saveT=null; function queueSave(){ clearTimeout(_saveT); _saveT=setTimeout(saveSettings,450); }
 function applyMixFromUI(){ if(!ctx) return; const v=document.getElementById("vol"), b=document.getElementById("backVol");
@@ -1611,6 +1646,11 @@ function initTheme(){ let saved=null; try{ saved=localStorage.getItem("pianoloop
 
 document.getElementById("btnBle").addEventListener("click",()=>{ if(NATIVE) connectNative(); else connectBLE(); });
 document.getElementById("btnMidi").addEventListener("click",connectMIDI);
+document.getElementById("extSound").addEventListener("change",e=>{ extSound=e.target.checked; allNotesOff(); allMidiOff(); saveSettings();
+  toast(extSound?"PianoLoop muted — sound comes from the chosen app":"PianoLoop makes its own sound again"); });
+document.getElementById("midiThru").addEventListener("change",e=>{ midiThru=e.target.checked; allMidiOff(); saveSettings(); });
+document.getElementById("midiOutDev").addEventListener("change",e=>{ setMidiOut(e.target.value); saveSettings();
+  if(e.target.value) toast("Loop plays through: "+e.target.selectedOptions[0].textContent); });
 if(NATIVE){ const b=document.getElementById("btnBle"); if(b) b.textContent="◎ Connect keyboard"; const m=document.getElementById("btnMidi"); if(m) m.style.display="none"; }
 document.getElementById("primaryBtn").addEventListener("click",doPrimary);
 document.getElementById("playBtn").addEventListener("click",togglePlay);
