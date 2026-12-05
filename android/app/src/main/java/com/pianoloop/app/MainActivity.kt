@@ -21,6 +21,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.media.midi.MidiDevice
+import android.media.midi.MidiDeviceInfo
+import android.media.midi.MidiInputPort
+import android.media.midi.MidiManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -33,6 +37,8 @@ import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import java.util.UUID
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * PianoLoop Android shell.
@@ -68,6 +74,11 @@ class MainActivity : Activity() {
     private var reconnectTries = 0
     private var lastDrop = -1                   // last BLE disconnect status code (for diagnosis)
     private var pendingWebPerm: PermissionRequest? = null
+
+    // ---- MIDI OUT to another on-device app (e.g. World Piano), via Android's inter-app MIDI ----
+    private var midiManager: MidiManager? = null
+    private var midiOutDevice: MidiDevice? = null
+    private var midiOutPort: MidiInputPort? = null
 
     private val KA = byteArrayOf(0x80.toByte(), 0x80.toByte(), 0xFE.toByte()) // BLE-MIDI Active Sensing
     // MIDI-spec keepalive rate: a real host streams Active Sensing at least every 300ms. We send ~280ms,
@@ -109,6 +120,59 @@ class MainActivity : Activity() {
     inner class Bridge {
         @JavascriptInterface fun connect() { main.post { ensureBtPermsThenScan() } }
         @JavascriptInterface fun disconnect() { main.post { closeGatt(true) } }
+        // MIDI out so PianoLoop can be a looper into another app:
+        @JavascriptInterface fun listOuts(): String = listMidiOuts()
+        @JavascriptInterface fun selectOut(id: String) { main.post { selectMidiOut(id) } }
+        @JavascriptInterface fun sendOut(status: Int, d1: Int, d2: Int) { sendMidiOutNative(status, d1, d2) }
+    }
+
+    // ---------------- MIDI OUT (inter-app) ----------------
+    private fun mm(): MidiManager? {
+        if (midiManager == null) midiManager = getSystemService(Context.MIDI_SERVICE) as? MidiManager
+        return midiManager
+    }
+    @Suppress("DEPRECATION")
+    private fun listMidiOuts(): String {
+        val arr = JSONArray()
+        val m = mm() ?: return "[]"
+        try {
+            for (info in m.devices) {
+                if (info.inputPortCount <= 0) continue    // we can only send to a device that exposes an INPUT port
+                val p = info.properties
+                val name = p?.getString(MidiDeviceInfo.PROPERTY_NAME)
+                    ?: p?.getString(MidiDeviceInfo.PROPERTY_PRODUCT)
+                    ?: ("MIDI device " + info.id)
+                arr.put(JSONObject().put("id", info.id.toString()).put("name", name))
+            }
+        } catch (e: Exception) {}
+        return arr.toString()
+    }
+    @Suppress("DEPRECATION")
+    private fun selectMidiOut(id: String) {
+        val m = mm() ?: return
+        closeMidiOut()
+        val info = m.devices.firstOrNull { it.id.toString() == id } ?: return
+        val portIdx = info.ports?.firstOrNull { it.type == MidiDeviceInfo.PortInfo.TYPE_INPUT }?.portNumber ?: 0
+        m.openDevice(info, { device ->
+            if (device != null) {
+                midiOutDevice = device
+                try { midiOutPort = device.openInputPort(portIdx) } catch (e: Exception) {}
+            }
+        }, main)
+    }
+    private fun sendMidiOutNative(status: Int, d1: Int, d2: Int) {
+        val port = midiOutPort ?: return
+        val type = status and 0xF0
+        val msg: ByteArray = if (type == 0xC0 || type == 0xD0)
+            byteArrayOf(status.toByte(), (d1 and 0x7F).toByte())
+        else
+            byteArrayOf(status.toByte(), (d1 and 0x7F).toByte(), (d2 and 0x7F).toByte())
+        try { port.send(msg, 0, msg.size) } catch (e: Exception) {}
+    }
+    private fun closeMidiOut() {
+        try { midiOutPort?.close() } catch (e: Exception) {}
+        try { midiOutDevice?.close() } catch (e: Exception) {}
+        midiOutPort = null; midiOutDevice = null
     }
 
     private fun jsStatus(s: String) {
@@ -369,6 +433,7 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         wantConnected = false
         stopKeepalive()
+        closeMidiOut()
         unregisterBondReceiver()
         try { if (scanning) scanner?.stopScan(scanCb) } catch (e: Exception) {}
         try { gatt?.close() } catch (e: Exception) {}
