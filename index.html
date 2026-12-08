@@ -1718,8 +1718,10 @@ document.getElementById("extSound").addEventListener("change",e=>{ extSound=e.ta
 document.getElementById("midiThru").addEventListener("change",e=>{ midiThru=e.target.checked; allMidiOff(); saveSettings(); });
 document.getElementById("midiRefresh").addEventListener("click",ensureMidiAccess);
 document.getElementById("midiTest").addEventListener("click",testMidiOut);
-document.getElementById("midiOutDev").addEventListener("change",e=>{ setMidiOut(e.target.value); saveSettings();
-  if(e.target.value) toast("Loop plays through: "+e.target.selectedOptions[0].textContent); });
+document.getElementById("midiOutDev").addEventListener("change",e=>{ setMidiOut(e.target.value);
+  if(e.target.value && !extSound){ extSound=true; document.getElementById("extSound").checked=true; }   // picking a destination means "route there" → mute PianoLoop's own sound
+  allNotesOff(); saveSettings();
+  if(e.target.value) toast("PianoLoop muted — now playing through: "+e.target.selectedOptions[0].textContent); });
 if(NATIVE){ const b=document.getElementById("btnBle"); if(b) b.textContent="◎ Connect keyboard"; const m=document.getElementById("btnMidi"); if(m) m.style.display="none"; }
 document.getElementById("primaryBtn").addEventListener("click",doPrimary);
 document.getElementById("playBtn").addEventListener("click",togglePlay);
