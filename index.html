@@ -261,8 +261,10 @@ kbd{font-family:"JetBrains Mono",monospace; background:var(--surface-2); border:
     <div class="chip-row" style="gap:12px; margin-top:12px">
       <label class="field">Send to <select id="midiOutDev" style="min-width:160px"><option value="">— choose destination app —</option></select></label>
       <button class="btn ghost" id="midiRefresh" style="font-size:12px;padding:6px 10px">↻ Refresh</button>
+      <button class="btn ghost" id="midiTest" style="font-size:12px;padding:6px 10px">♪ Test note</button>
       <label class="field">Live keys thru <input type="checkbox" id="midiThru"></label>
     </div>
+    <p class="note" style="margin-top:8px"><b>First pick World Piano under <i>Send to</i></b>, then tap <b>♪ Test note</b> — you should hear a note from World Piano. If the test works but the loop is silent, tell me; if the test is also silent, the destination isn't really connected (try a different World Piano entry in the list).</p>
     <p class="note" style="margin-top:8px">No apps listed? Make sure <b>World Piano is open and running</b> with its <b>Background Audio / MIDI</b> (virtual MIDI) setting on, then tap <b>↻ Refresh</b>. An app only appears here if it exposes a MIDI input.</p>
     <p class="note"><b>On iPhone, all in one place:</b> (1) connect the SMK-25 to <b>midimittr</b>; (2) open PianoLoop in the <b>Web MIDI Browser</b> app and tap <b>USB / iOS MIDI</b>; (3) tick <b>Use another app's sound</b> and pick <b>World Piano</b> under <i>Send to</i>. Now record a loop — it plays back through World Piano's sound. Leave <b>Live keys thru</b> off if World Piano already hears the keyboard directly (avoids doubled notes); turn it on only if World Piano should get the keys solely from PianoLoop.</p>
     <p class="note"><b>Backing + World Piano together:</b> yes — PianoLoop's backing plays as audio and World Piano plays your notes; the phone mixes both. Keep <b>PianoLoop in front</b> and leave World Piano in the <b>background</b> as the sound (enable its background-audio / MIDI setting). Don't bring World Piano to the front — iOS throttles a background browser, so the backing could stutter.</p>
@@ -1080,7 +1082,10 @@ function sendProgram(pc){ sendMidiOut([0xC0, pc&0x7f]); }   // switch the extern
 function allMidiOff(){ if(outReady()) for(let c=0;c<16;c++) sendMidiOut([0xB0|c,123,0]); }
 function setMidiOut(id){ savedMidiOutId=id;
   if(nativeHasOut()){ nativeOutId=id; try{ if(id) window.AndroidMidi.selectOut(id); }catch(e){} return; }
-  midiOut=null; if(midiAccess&&id) midiAccess.outputs.forEach(o=>{ if(o.id===id) midiOut=o; }); }
+  midiOut=null; if(midiAccess&&id) midiAccess.outputs.forEach(o=>{ if(o.id===id) midiOut=o; });
+  if(midiOut&&midiOut.open){ try{ midiOut.open(); }catch(e){} } }   // iOS Web MIDI: some impls need the port opened before send() works
+function testMidiOut(){ if(!outReady()){ toast("Pick a destination app first (Send to)"); return; }
+  sendMidiOut([0x90,60,100]); setTimeout(()=>sendMidiOut([0x80,60,0]),450); toast("Sent a test note (C4) to the chosen app"); }
 function populateMidiOutputs(){ const sel=document.getElementById("midiOutDev"); if(!sel) return;
   let outs=[];
   if(nativeHasOut()){ try{ outs=JSON.parse(window.AndroidMidi.listOuts()||"[]"); }catch(e){ outs=[]; } }
@@ -1702,6 +1707,7 @@ document.getElementById("extSound").addEventListener("change",e=>{ extSound=e.ta
   toast(extSound?"PianoLoop muted — sound comes from the chosen app":"PianoLoop makes its own sound again"); });
 document.getElementById("midiThru").addEventListener("change",e=>{ midiThru=e.target.checked; allMidiOff(); saveSettings(); });
 document.getElementById("midiRefresh").addEventListener("click",ensureMidiAccess);
+document.getElementById("midiTest").addEventListener("click",testMidiOut);
 document.getElementById("midiOutDev").addEventListener("change",e=>{ setMidiOut(e.target.value); saveSettings();
   if(e.target.value) toast("Loop plays through: "+e.target.selectedOptions[0].textContent); });
 if(NATIVE){ const b=document.getElementById("btnBle"); if(b) b.textContent="◎ Connect keyboard"; const m=document.getElementById("btnMidi"); if(m) m.style.display="none"; }
