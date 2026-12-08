@@ -258,6 +258,7 @@ kbd{font-family:"JetBrains Mono",monospace; background:var(--surface-2); border:
   <summary>External sound<span class="fold-hint">looper into World Piano (MIDI out)</span></summary>
   <div class="fold-body">
     <label class="field" style="gap:9px"><input type="checkbox" id="extSound"> <b>Use another app's sound</b> — mute PianoLoop's own keyboard; it becomes a MIDI looper</label>
+    <p class="note" id="extDiag" style="font-family:'JetBrains Mono',monospace; font-size:11px; margin-top:8px">—</p>
     <div class="chip-row" style="gap:12px; margin-top:12px">
       <label class="field">Send to <select id="midiOutDev" style="min-width:160px"><option value="">— choose destination app —</option></select></label>
       <button class="btn ghost" id="midiRefresh" style="font-size:12px;padding:6px 10px">↻ Refresh</button>
@@ -1052,7 +1053,7 @@ function parseBLE(dv){ const b=new Uint8Array(dv.buffer); if(b.length<2) return;
 async function connectMIDI(){ ensureAudio();
   if(!navigator.requestMIDIAccess){ toast("No Web MIDI in this browser. On iPhone open this page in the ‘Web MIDI Browser’ app (+ midimittr)."); return; }
   try{ const access=await navigator.requestMIDIAccess({sysex:false}); midiAccess=access;
-    const bind=()=>{ let n=0; access.inputs.forEach(inp=>{ inp.onmidimessage=m=>handleMidi(m.data[0],m.data[1],m.data[2]||0); n++; });
+    const bind=()=>{ let n=0; access.inputs.forEach(inp=>{ inp.onmidimessage=m=>handleMidi(m.data[0],m.data[1],m.data[2]||0); n++; }); midiInCount=n;
       if(n){ connected=true; setStatus(n+" MIDI input"+(n>1?"s":"")+" ready","on"); toast("MIDI ready"); } else setStatus("No MIDI inputs","err");
       populateMidiOutputs(); };
     bind(); access.onstatechange=bind;
@@ -1075,6 +1076,12 @@ const nativeHasOut = ()=> !!(window.AndroidMidi && typeof window.AndroidMidi.sen
 let nativeOutId="";
 function outReady(){ return nativeHasOut() ? !!nativeOutId : !!midiOut; }
 function extActive(){ return extSound && outReady(); }   // only route externally once a destination is actually chosen; else PianoLoop still sounds
+let lastHeard="(none)", midiInCount=0;
+function updateExtDiag(){ const el=document.getElementById("extDiag"); if(!el) return;
+  const sel=document.getElementById("midiOutDev");
+  const dest=(sel&&sel.value&&sel.selectedOptions[0])?sel.selectedOptions[0].textContent:"none";
+  const audio = ctx ? ctx.state : "none";
+  el.textContent=`in:${midiInCount} · last key:${lastHeard} · loop notes:${L.notes.length} · state:${L.state} · send to:${dest} · audio:${audio}`; }
 function sendMidiOut(data){ try{ if(nativeHasOut()){ if(nativeOutId) window.AndroidMidi.sendOut(data[0]|0,data[1]|0,(data[2]==null?0:data[2])|0); } else if(midiOut) midiOut.send(data); }catch(e){} }
 function sendLoopNote(note,vel,startT,stopT){ if(!outReady()) return; const now=lnow();
   const onMs=Math.max(0,(startT-now)*1000), offMs=Math.max(onMs+5,(stopT-now)*1000);  // dispatch at real time (robust even if Web MIDI ignores timestamps)
@@ -1101,7 +1108,7 @@ async function ensureMidiAccess(silent){                             // get Web 
   if(midiAccess){ populateMidiOutputs(); return; }
   if(!navigator.requestMIDIAccess){ if(!silent) toast("No Web MIDI here. On iPhone open this page in the ‘Web MIDI Browser’ app."); return; }
   try{ const access=await navigator.requestMIDIAccess({sysex:false}); midiAccess=access;
-    const bindIns=()=>access.inputs.forEach(inp=>{ inp.onmidimessage=m=>handleMidi(m.data[0],m.data[1],m.data[2]||0); });
+    const bindIns=()=>{ let n=0; access.inputs.forEach(inp=>{ inp.onmidimessage=m=>handleMidi(m.data[0],m.data[1],m.data[2]||0); n++; }); midiInCount=n; };
     bindIns(); access.onstatechange=()=>{ bindIns(); populateMidiOutputs(); }; populateMidiOutputs();
   }catch(e){ if(!silent) toast("MIDI access was blocked"); } }
 /* ---- Overwrite SMK-25 buttons to switch the external app's sounds (sends Program Change) ---- */
@@ -1135,6 +1142,7 @@ window.__nativeMidiStatus = (s)=>{ ensureAudio();                               
   else if(s){ setStatus(s,"err"); toast(s); } };
 function connectNative(){ ensureAudio(); setStatus("Scanning…"); try{ window.AndroidMidi.connect(); }catch(e){ toast("Native MIDI error"); } }
 function onIncomingNote(midi,vel){
+  lastHeard=midiName(midi);
   if(learnTransport){ transportNote=midi; learnTransport=false; saveTransport(); renderTransportBind(); toast("Record button bound"); return; }
   if(presetLearn>=0){ presetBinds.forEach((b,j)=>{ if(j!==presetLearn&&b.note===midi) b.note=null; }); presetBinds[presetLearn].note=midi; presetLearn=-1; savePresetBinds(); renderPresetBinds(); toast("Sound button bound"); return; }
   if(learnIndex>=0){ bindPad(learnIndex,midi); learnIndex=-1; renderPads(); toast("Pad bound"); return; }
@@ -1305,6 +1313,7 @@ function tick(){ const ph=phaseNow(), len=L.length;
     if(len>0){ document.getElementById("ringFg").style.strokeDashoffset=CIRC*(1-ph/len); document.getElementById("loopTime").textContent=len.toFixed(1)+"s"; }
     else if(L.state==="defining"){ document.getElementById("loopTime").textContent=ph.toFixed(1)+"s"; document.getElementById("ringFg").style.strokeDashoffset=CIRC*(1-(ph%4)/4); }
     else { document.getElementById("ringFg").style.strokeDashoffset=CIRC; document.getElementById("loopTime").textContent="0.0s"; }
+  updateExtDiag();
   requestAnimationFrame(tick); }
 function renderBeats(){ const wrap=document.getElementById("beatChips"); if(!wrap) return; wrap.innerHTML="";
   BACKING_CATS.forEach(cat=>{ const items=BACKINGS.map((b,i)=>({b,i})).filter(o=>o.b.g===cat); if(!items.length) return;
