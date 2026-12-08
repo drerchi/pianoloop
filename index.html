@@ -1081,7 +1081,8 @@ function updateExtDiag(){ const el=document.getElementById("extDiag"); if(!el) r
   const sel=document.getElementById("midiOutDev");
   const dest=(sel&&sel.value&&sel.selectedOptions[0])?sel.selectedOptions[0].textContent:"none";
   const audio = ctx ? ctx.state : "none";
-  el.textContent=`ext:${extSound?"ON":"off"} · out:${outReady()?"ready":"none"} · in:${midiInCount} · last key:${lastHeard} · loop notes:${L.notes.length} · state:${L.state} · send to:${dest} · audio:${audio}`; }
+  let nOut=0; if(nativeHasOut()){ try{ nOut=JSON.parse(window.AndroidMidi.listOuts()||"[]").length; }catch(e){} } else if(midiAccess){ nOut=midiAccess.outputs.size; }
+  el.textContent=`ext:${extSound?"ON":"off"} · outs available:${nOut} · out:${outReady()?"ready":"none"} · in:${midiInCount} · last key:${lastHeard} · loop notes:${L.notes.length} · send to:${dest} · audio:${audio}`; }
 function sendMidiOut(data){ try{ if(nativeHasOut()){ if(nativeOutId) window.AndroidMidi.sendOut(data[0]|0,data[1]|0,(data[2]==null?0:data[2])|0); } else if(midiOut) midiOut.send(data); }catch(e){} }
 function sendLoopNote(note,vel,startT,stopT){ if(!outReady()) return; const now=lnow();
   const onMs=Math.max(0,(startT-now)*1000), offMs=Math.max(onMs+5,(stopT-now)*1000);  // dispatch at real time (robust even if Web MIDI ignores timestamps)
