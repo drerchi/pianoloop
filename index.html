@@ -873,7 +873,7 @@ function phaseNow(){ if(L.state==="defining") return lnow()-L.recStart; if(L.len
 function noteOn(midi, vel){
   ensureAudio(); if(midi<12||midi>108) return;
   if(LEARN.armed){ if(!LEARN.playing) lnStartPlay(); else lnHit(midi); }
-  const h = extActive() ? {release(){},bend(){}} : voiceTrigger(activeInst, midi, vel, ctx.currentTime, null);  // extActive: World Piano makes the sound; else PianoLoop still sounds
+  const h = extSound ? {release(){},bend(){}} : voiceTrigger(activeInst, midi, vel, ctx.currentTime, null);  // extSound on = mute PianoLoop (World Piano handles live directly)
   (liveVoices[midi]=liveVoices[midi]||[]).push(h);
   recordOn(midi, vel); litKey(midi,true); micCarrierNote(midi,true);
 }
@@ -883,7 +883,7 @@ function noteOff(midi){
 }
 function allNotesOff(){ // panic: release everything (used across a BLE drop so a lost note-off can't hang a note)
   Object.keys(liveVoices).forEach(m=>{ const arr=liveVoices[m]; if(arr&&arr.length){ try{ arr.forEach(h=>h.release(ctx?ctx.currentTime:0)); }catch(e){} } liveVoices[m]=[]; });
-  if(extActive()) allMidiOff();
+  if(extSound) allMidiOff();
   document.querySelectorAll("[data-midi].lit").forEach(k=>k.classList.remove("lit")); }
 function recordOn(midi, vel){ if(L.state!=="defining"&&L.state!=="overdub") return;
   const n={phase:phaseNow(),note:midi,vel,inst:activeInst,layer:L.layer,dur:null}; L.notes.push(n); L.open[midi]=n; updateMeta(); }
@@ -907,7 +907,7 @@ function finishDefining(){ L.length=lnow()-L.recStart;
 function startPlayback(){ L.state="playing"; L.anchor=lnow()+0.04; L.nextCycle=L.anchor; if(L.timer) clearInterval(L.timer); L.timer=setInterval(scheduler,25); startVoiceLayers(); render(); }
 function scheduler(){ if(L.state!=="playing"&&L.state!=="overdub") return; const now=lnow();
   while(L.nextCycle<now+0.18){ for(const n of L.notes){ if(n.dur==null) continue; const st=L.nextCycle+n.phase; const dur=Math.min(n.dur,L.length-n.phase-0.005);
-    if(extActive()) sendLoopNote(n.note,n.vel,st,st+Math.max(dur,0.04)); else if(ctx) voiceTrigger(n.inst,n.note,n.vel,toAudio(st),toAudio(st+Math.max(dur,0.04))); } L.nextCycle+=L.length; } }
+    if(extSound){ if(outReady()) sendLoopNote(n.note,n.vel,st,st+Math.max(dur,0.04)); } else if(ctx) voiceTrigger(n.inst,n.note,n.vel,toAudio(st),toAudio(st+Math.max(dur,0.04))); } L.nextCycle+=L.length; } }
 function startOverdub(){ L.layer++; L.open={}; L.state="overdub"; render();
   if(MIC.on){ const ph=phaseNow(), lay=L.layer; beginVoiceCapture(L.length,(buf)=>addVoiceLayer(buf,ph,lay)); }
   toast(MIC.on?"Overdub "+L.layer+" (sing one bar + play)":"Overdub layer "+L.layer); }
@@ -1081,7 +1081,7 @@ function updateExtDiag(){ const el=document.getElementById("extDiag"); if(!el) r
   const sel=document.getElementById("midiOutDev");
   const dest=(sel&&sel.value&&sel.selectedOptions[0])?sel.selectedOptions[0].textContent:"none";
   const audio = ctx ? ctx.state : "none";
-  el.textContent=`in:${midiInCount} · last key:${lastHeard} · loop notes:${L.notes.length} · state:${L.state} · send to:${dest} · audio:${audio}`; }
+  el.textContent=`ext:${extSound?"ON":"off"} · out:${outReady()?"ready":"none"} · in:${midiInCount} · last key:${lastHeard} · loop notes:${L.notes.length} · state:${L.state} · send to:${dest} · audio:${audio}`; }
 function sendMidiOut(data){ try{ if(nativeHasOut()){ if(nativeOutId) window.AndroidMidi.sendOut(data[0]|0,data[1]|0,(data[2]==null?0:data[2])|0); } else if(midiOut) midiOut.send(data); }catch(e){} }
 function sendLoopNote(note,vel,startT,stopT){ if(!outReady()) return; const now=lnow();
   const onMs=Math.max(0,(startT-now)*1000), offMs=Math.max(onMs+5,(stopT-now)*1000);  // dispatch at real time (robust even if Web MIDI ignores timestamps)
