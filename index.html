@@ -269,10 +269,14 @@ kbd{font-family:"JetBrains Mono",monospace; background:var(--surface-2); border:
     <p class="note" style="margin-top:8px">No apps listed? Make sure <b>World Piano is open and running</b> with its <b>Background Audio / MIDI</b> (virtual MIDI) setting on, then tap <b>↻ Refresh</b>. An app only appears here if it exposes a MIDI input.</p>
     <p class="note"><b>On iPhone, all in one place:</b> (1) connect the SMK-25 to <b>midimittr</b>; (2) open PianoLoop in the <b>Web MIDI Browser</b> app and tap <b>USB / iOS MIDI</b>; (3) tick <b>Use another app's sound</b> and pick <b>World Piano</b> under <i>Sound from</i>. Now record a loop — it plays back through World Piano's sound. Leave <b>Live keys thru</b> off if World Piano already hears the keyboard directly (avoids doubled notes); turn it on only if World Piano should get the keys solely from PianoLoop.</p>
     <p class="note"><b>Backing + World Piano together:</b> this only works if World Piano lets other apps play audio at the same time. On iPhone, look in World Piano's settings for a <b>“Background Audio”</b>, <b>“Mix with other apps”</b> or <b>“Audio over Bluetooth/Inter-App”</b> option and turn it <b>on</b>. If it has no such option it takes the phone's sound to itself, and PianoLoop's backing stays silent while it's the sound source — that's an iPhone limitation, not a bug. Check the <b>audio:</b> value in the line above: <i>running</i> = backing can play; <i>suspended/interrupted</i> = World Piano has taken the audio. When it works, keep <b>PianoLoop in front</b> and World Piano in the background.</p>
-    <div class="beat-cat" style="margin:14px 0 8px">Switch World Piano sounds from the keyboard</div>
+    <div class="beat-cat" style="margin:14px 0 8px">Make SMK-25 buttons switch World Piano's sound</div>
+    <p class="note" style="margin-bottom:10px">Set up a button in two steps. PianoLoop can't read World Piano's list of sounds, so you <b>find the sound by ear</b>, then save it to a button:</p>
     <div id="presetGrid" class="preset-grid"></div>
-    <p class="note">Overwrite SMK-25 buttons so you never switch apps. Easiest: <b>Bind ◀ prev</b> / <b>next ▶</b> to two keyboard buttons — then those buttons step through World Piano's sounds (no numbers to remember). Use <b>▶ test next</b> to check it works before binding. The <b>Sound 1–4</b> slots are for jumping straight to a specific sound (set its <b>PC</b> number, bind a button).</p>
-    <p class="note" style="margin-top:6px"><b>If nothing changes:</b> World Piano has to accept MIDI <b>Program Change</b> for this to work. Many piano apps ignore it, or expect it on a specific MIDI channel. If <b>▶ test next</b> does nothing in World Piano, it doesn't respond to Program Change — then you have to switch sounds inside World Piano itself (it hears the keyboard directly, so changing its sound there changes what you hear). This isn't something PianoLoop can force from outside.</p>
+    <p class="note" style="margin-top:10px"><b>How to set one up:</b><br>
+      <b>1.</b> Make sure World Piano is picked under <b>Sound from</b> above.<br>
+      <b>2.</b> Tap <b>◀ / ▶</b> on a row and play a key — World Piano changes sound each time. Stop when you hear the one you want.<br>
+      <b>3.</b> Tap <b>① Bind SMK-25 button</b>, then press the keyboard button you want for that sound. Done — from now on that button jumps straight to it.</p>
+    <p class="note" style="margin-top:6px"><b>If the ◀ / ▶ arrows don't change anything in World Piano:</b> then World Piano ignores remote sound-change messages (MIDI Program Change) — many piano apps do. In that case no app can switch it from outside, and you'll have to change its sound inside World Piano itself. (It hears your keyboard directly, so whatever sound it's set to is what you hear.) Try the arrows first — that tells you in a few seconds whether it works at all.</p>
   </div>
 </details>
 
@@ -1117,32 +1121,25 @@ async function ensureMidiAccess(silent){                             // get Web 
   }catch(e){ if(!silent) toast("MIDI access was blocked"); } }
 /* ---- Overwrite SMK-25 buttons to switch the external app's sounds (sends Program Change) ---- */
 let presetBinds=[{note:null,pc:0},{note:null,pc:1},{note:null,pc:2},{note:null,pc:3}], presetLearn=-1;
-let presetNav={prev:null,next:null,cur:0}, navLearn="";
-function loadPresetBinds(){ try{ const s=JSON.parse(localStorage.getItem("pianoloop_presets")||"null"); if(Array.isArray(s)&&s.length===4&&s.every(b=>b&&typeof b.pc==="number")) presetBinds=s; }catch(e){}
-  try{ const n=JSON.parse(localStorage.getItem("pianoloop_presetnav")||"null"); if(n&&typeof n==="object") presetNav=Object.assign({prev:null,next:null,cur:0},n); }catch(e){} }
-function savePresetBinds(){ try{ localStorage.setItem("pianoloop_presets",JSON.stringify(presetBinds)); localStorage.setItem("pianoloop_presetnav",JSON.stringify(presetNav)); }catch(e){} }
-function armPreset(i){ presetLearn=(presetLearn===i?-1:i); navLearn=""; renderPresetBinds(); if(presetLearn===i) toast("Press the SMK-25 button to assign to Sound "+(i+1)); }
-function armNav(which){ navLearn=(navLearn===which?"":which); presetLearn=-1; renderPresetBinds(); if(navLearn===which) toast("Press the SMK-25 button for the "+which+" sound"); }
-function navSound(dir){ presetNav.cur=((presetNav.cur+dir)%128+128)%128; sendProgram(presetNav.cur); savePresetBinds(); renderPresetBinds(); toast(outReady()?("World Piano → "+(dir>0?"next":"prev")+" sound (PC "+presetNav.cur+")"):"Pick an app under ‘Sound from’ first"); }
+function loadPresetBinds(){ try{ const s=JSON.parse(localStorage.getItem("pianoloop_presets")||"null"); if(Array.isArray(s)&&s.length===4&&s.every(b=>b&&typeof b.pc==="number")) presetBinds=s; }catch(e){} }
+function savePresetBinds(){ try{ localStorage.setItem("pianoloop_presets",JSON.stringify(presetBinds)); }catch(e){} }
+function armPreset(i){ presetLearn=(presetLearn===i?-1:i); renderPresetBinds(); if(presetLearn===i) toast("Now press the SMK-25 button you want for this sound"); }
+function auditionSlot(i,dir){ const b=presetBinds[i]; b.pc=Math.min(127,Math.max(0,b.pc+dir)); savePresetBinds(); renderPresetBinds();
+  if(!outReady()){ toast("First pick World Piano under ‘Sound from’ above"); return; }
+  sendProgram(b.pc); toast("Trying sound "+(b.pc+1)+" — play a key to hear it in World Piano"); }
 function renderPresetBinds(){ const wrap=document.getElementById("presetGrid"); if(!wrap) return; wrap.innerHTML="";
-  const nav=document.createElement("div"); nav.className="preset-row";
-  nav.innerHTML=`<span class="preset-lbl">Cycle</span>
-    <button class="btn ghost nav-prev ${navLearn==="prev"?"on":""}" style="font-size:12px;padding:6px 10px">${navLearn==="prev"?"press…":(presetNav.prev!=null?"◀ prev ♪"+presetNav.prev:"Bind ◀ prev")}</button>
-    <button class="btn ghost nav-next ${navLearn==="next"?"on":""}" style="font-size:12px;padding:6px 10px">${navLearn==="next"?"press…":(presetNav.next!=null?"next ▶ ♪"+presetNav.next:"Bind next ▶")}</button>
-    <button class="btn ghost nav-test" style="font-size:12px;padding:6px 10px">▶ test next</button>
-    <span class="muted" style="font-size:11px">now PC ${presetNav.cur}</span>`;
-  nav.querySelector(".nav-prev").addEventListener("click",()=>armNav("prev"));
-  nav.querySelector(".nav-next").addEventListener("click",()=>armNav("next"));
-  nav.querySelector(".nav-test").addEventListener("click",()=>navSound(1));
-  wrap.appendChild(nav);
   presetBinds.forEach((b,i)=>{ const row=document.createElement("div"); row.className="preset-row";
-    row.innerHTML=`<span class="preset-lbl">Sound ${i+1}</span>
-      <label class="field">PC <input type="number" min="0" max="127" value="${b.pc}" class="preset-pc" style="width:62px"></label>
-      <button class="btn ghost preset-learn ${presetLearn===i?"on":""}" style="font-size:12px;padding:6px 10px">${presetLearn===i?"press button…":(b.note!=null?"♪"+b.note+" — rebind":"Bind button")}</button>
-      <button class="btn ghost preset-test" style="font-size:12px;padding:6px 10px">▶ test</button>`;
-    row.querySelector(".preset-pc").addEventListener("change",e=>{ b.pc=Math.min(127,Math.max(0,+e.target.value|0)); savePresetBinds(); });
+    const bound = b.note!=null;
+    row.innerHTML=`<span class="preset-lbl">Button ${i+1}</span>
+      <button class="btn ghost aud-prev" title="previous sound" style="font-size:14px;padding:6px 11px">◀</button>
+      <span class="aud-pc" style="min-width:66px;text-align:center;font-size:12px">sound ${b.pc+1}</span>
+      <button class="btn ghost aud-next" title="next sound" style="font-size:14px;padding:6px 11px">▶</button>
+      <button class="btn ghost preset-learn ${presetLearn===i?"on":""}" style="font-size:12px;padding:6px 10px">${presetLearn===i?"press a keyboard button…":(bound?"✓ bound to ♪"+b.note:"① Bind SMK-25 button")}</button>
+      ${bound?`<a href="#" class="preset-clear" style="color:var(--rec);font-size:12px">clear</a>`:""}`;
+    row.querySelector(".aud-prev").addEventListener("click",()=>auditionSlot(i,-1));
+    row.querySelector(".aud-next").addEventListener("click",()=>auditionSlot(i,1));
     row.querySelector(".preset-learn").addEventListener("click",()=>armPreset(i));
-    row.querySelector(".preset-test").addEventListener("click",()=>{ sendProgram(b.pc); toast(outReady()?"Sent sound change (PC "+b.pc+")":"Pick an app under ‘Sound from’ first"); });
+    const cl=row.querySelector(".preset-clear"); if(cl) cl.addEventListener("click",ev=>{ ev.preventDefault(); b.note=null; savePresetBinds(); renderPresetBinds(); toast("Button cleared"); });
     wrap.appendChild(row); }); }
 /* ---- Native Android app bridge (the PianoLoop APK connects via Android's own MIDI stack, which keeps BLE stable) ---- */
 const NATIVE = !!(window.AndroidMidi && typeof window.AndroidMidi.connect==="function");
@@ -1162,20 +1159,17 @@ function connectNative(){ ensureAudio(); setStatus("Scanning…"); try{ window.A
 function onIncomingNote(midi,vel){
   lastHeard=midiName(midi);
   if(learnTransport){ transportNote=midi; learnTransport=false; saveTransport(); renderTransportBind(); toast("Record button bound"); return; }
-  if(navLearn){ if(presetNav.prev===midi&&navLearn!=="prev") presetNav.prev=null; if(presetNav.next===midi&&navLearn!=="next") presetNav.next=null; presetNav[navLearn]=midi; navLearn=""; savePresetBinds(); renderPresetBinds(); toast("Button bound"); return; }
-  if(presetLearn>=0){ presetBinds.forEach((b,j)=>{ if(j!==presetLearn&&b.note===midi) b.note=null; }); presetBinds[presetLearn].note=midi; presetLearn=-1; savePresetBinds(); renderPresetBinds(); toast("Sound button bound"); return; }
+  if(presetLearn>=0){ presetBinds.forEach((b,j)=>{ if(j!==presetLearn&&b.note===midi) b.note=null; }); presetBinds[presetLearn].note=midi; presetLearn=-1; savePresetBinds(); renderPresetBinds(); toast("Button bound to sound "+(presetBinds.find(b=>b.note===midi).pc+1)); return; }
   if(learnIndex>=0){ bindPad(learnIndex,midi); learnIndex=-1; renderPads(); toast("Pad bound"); return; }
   if(extActive()){
-    if(presetNav.next!=null&&midi===presetNav.next){ navSound(1); return; }   // overwritten button: next sound
-    if(presetNav.prev!=null&&midi===presetNav.prev){ navSound(-1); return; }  // overwritten button: prev sound
-    const pb=presetBinds.find(b=>b.note===midi); if(pb){ sendProgram(pb.pc); presetNav.cur=pb.pc; savePresetBinds(); renderPresetBinds(); toast("World Piano → sound change (PC "+pb.pc+")"); return; }  // direct slot
+    const pb=presetBinds.find(b=>b.note===midi); if(pb){ sendProgram(pb.pc); toast("World Piano → sound "+(pb.pc+1)); return; }   // overwritten button jumps to its saved sound
   }
   if(LEARN.armed&&!LEARN.playing){ lnStartPlay(); if(transportNote!=null&&midi===transportNote) return; }
   if(transportNote!=null&&midi===transportNote){ doPrimary(); flashTransport(); return; }
   const pi=pads.findIndex(p=>p.note===midi); if(pi>=0){ selectPad(pi); flashPad(pi); return; }
   noteOn(midi,vel); }
 function onIncomingNoteOff(midi){ if(transportNote!=null&&midi===transportNote) return; if(pads.some(p=>p.note===midi)) return;
-  if(extActive()&&(presetBinds.some(b=>b.note===midi)||midi===presetNav.prev||midi===presetNav.next)) return; noteOff(midi); }
+  if(extActive()&&presetBinds.some(b=>b.note===midi)) return; noteOff(midi); }
 
 /* ============================ TRANSPORT BIND ============================ */
 let transportNote=null, learnTransport=false;
