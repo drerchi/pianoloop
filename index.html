@@ -284,6 +284,13 @@ kbd{font-family:"JetBrains Mono",monospace; background:var(--surface-2); border:
   <summary>Backing<span class="fold-hint">real tracks · by genre</span></summary>
   <div class="fold-body">
     <div id="beatChips" class="beat-groups"></div>
+    <div class="beat-cat" style="margin:16px 0 8px">Add your own backing</div>
+    <div class="chip-row" style="gap:8px;flex-wrap:wrap">
+      <input id="backCat" list="backCatList" placeholder="Category (e.g. Cumbia, or a new name)" style="flex:1;min-width:150px;background:var(--surface-2);color:var(--fg);border:1px solid var(--line);border-radius:11px;padding:9px 12px;font-size:13px">
+      <datalist id="backCatList"></datalist>
+      <label class="btn" style="cursor:pointer">＋ Add audio<input id="backFile" type="file" accept="audio/*" multiple hidden></label>
+    </div>
+    <p class="note" style="margin-top:6px">Pick or type a category, then add one or more audio files (mp3/ogg/wav/m4a). They loop like the built-in backings and are <b>saved on this device</b> for next time.</p>
     <div class="chip-row" style="margin-top:12px; gap:16px">
       <label class="field">Tempo <input type="range" id="bpm" min="60" max="185" value="96"> <span class="bpm-val"><span id="bpmVal">96</span></span></label>
       <label class="field">Level <input type="range" id="backVol" min="0" max="100" value="80"></label>
@@ -958,11 +965,40 @@ function toggleBacking(i){ ensureAudio();
   fetch("backings/"+b.file+".mp3").then(r=>{ if(!r.ok) throw 0; return r.arrayBuffer(); }).then(ab=>decodeAB(ab)).then(buf=>{ backingBuf[b.file]=buf; go(buf); }).catch(()=>toast("Couldn't load "+b.name+" \u2014 hosted page only."));
 }
 
+/* ---- user-uploaded backings (saved on-device in IndexedDB), grouped by a category ---- */
+const userBackings=[]; const userCats=[]; let playingUserBacking=null;
+function addCustomCat(c){ if(c && !BACKING_CATS.includes(c) && !userCats.includes(c)) userCats.push(c); }
+let _bdb=null;
+function bdb(){ return new Promise((res,rej)=>{ if(_bdb) return res(_bdb); const r=indexedDB.open("pianoloop",1);
+  r.onupgradeneeded=()=>{ if(!r.result.objectStoreNames.contains("backings")) r.result.createObjectStore("backings",{keyPath:"id"}); };
+  r.onsuccess=()=>{ _bdb=r.result; res(_bdb); }; r.onerror=()=>rej(r.error); }); }
+function bdbPut(rec){ return bdb().then(db=>new Promise((res,rej)=>{ const tx=db.transaction("backings","readwrite"); tx.objectStore("backings").put(rec); tx.oncomplete=()=>res(); tx.onerror=()=>rej(tx.error); })); }
+function bdbDel(id){ return bdb().then(db=>new Promise((res,rej)=>{ const tx=db.transaction("backings","readwrite"); tx.objectStore("backings").delete(id); tx.oncomplete=()=>res(); tx.onerror=()=>rej(tx.error); })); }
+function bdbAll(){ return bdb().then(db=>new Promise((res,rej)=>{ const rq=db.transaction("backings","readonly").objectStore("backings").getAll(); rq.onsuccess=()=>res(rq.result||[]); rq.onerror=()=>rej(rq.error); })); }
+function loadUserBackings(){ bdbAll().then(recs=>{ recs.sort((a,b)=>(a.t||0)-(b.t||0)).forEach(r=>{ userBackings.push({id:r.id,name:r.name,cat:r.cat,data:r.data,buffer:null}); addCustomCat(r.cat); }); renderBeats(); renderBackCats(); }).catch(()=>{}); }
+function renderBackCats(){ const dl=document.getElementById("backCatList"); if(!dl) return; dl.innerHTML="";
+  [...BACKING_CATS,...userCats].forEach(c=>{ const o=document.createElement("option"); o.value=c; dl.appendChild(o); }); }
+function addBackingFiles(files,cat){ ensureAudio(); const c=((cat||"").trim())||"My backings"; addCustomCat(c); renderBackCats();
+  Array.from(files).forEach(f=>{ f.arrayBuffer().then(ab=>{ const data=ab.slice(0);
+    return decodeAB(ab).then(buf=>{ const id="ub"+Date.now().toString(36)+Math.random().toString(36).slice(2,6); const name=f.name.replace(/\.[^.]+$/,"").slice(0,24)||"backing";
+      userBackings.push({id,name,cat:c,data,buffer:buf}); renderBeats(); toast("Added \u201c"+name+"\u201d to "+c);
+      bdbPut({id,name,cat:c,data,t:Date.now()}).catch(()=>toast("Added, but couldn't save for next time")); });
+  }).catch(()=>toast("Couldn't read "+f.name)); }); }
+function toggleUserBacking(id){ ensureAudio();
+  if(playingUserBacking===id && loopSource){ stopLoop(); return; }
+  stopAllBacking();
+  const b=userBackings.find(x=>x.id===id); if(!b) return;
+  const go=buf=>{ b.buffer=buf; const s=ctx.createBufferSource(); s.buffer=buf; s.loop=true; s.connect(backingBus); s.start(); loopSource=s; playingUserBacking=id; renderBeats(); renderLoopsAll(); };
+  if(b.buffer) return go(b.buffer);
+  decodeAB(b.data.slice(0)).then(go).catch(()=>toast("Couldn't play "+b.name));
+}
+function removeUserBacking(id){ if(playingUserBacking===id) stopLoop(); const i=userBackings.findIndex(x=>x.id===id); if(i<0) return; const nm=userBackings[i].name; userBackings.splice(i,1); bdbDel(id).catch(()=>{}); renderBeats(); toast("Removed "+nm); }
+
 /* ---- user loops (embed real audio by file or URL) ---- */
 const userLoops=[]; let loopSource=null, playingLoop=null, playingBuiltin=null;
 const BUILTIN_LOOPS=[{name:"Chill",file:"chill"},{name:"Upbeat",file:"upbeat"},{name:"Groove",file:"groove"}];
 const builtinBuf={};
-function stopLoop(){ if(loopSource){ try{loopSource.stop();}catch(e){} loopSource=null; } playingLoop=null; playingBuiltin=null; playingBacking=null; renderLoopsAll(); renderBeats(); }
+function stopLoop(){ if(loopSource){ try{loopSource.stop();}catch(e){} loopSource=null; } playingLoop=null; playingBuiltin=null; playingBacking=null; playingUserBacking=null; renderLoopsAll(); renderBeats(); }
 function stopAllBacking(){ stopLoop(); }
 function playBuiltin(i){ ensureAudio(); if(playingBuiltin===i && loopSource){ stopLoop(); return; } stopAllBacking();
   const b=BUILTIN_LOOPS[i];
@@ -1333,10 +1369,16 @@ function tick(){ const ph=phaseNow(), len=L.length;
   updateExtDiag();
   requestAnimationFrame(tick); }
 function renderBeats(){ const wrap=document.getElementById("beatChips"); if(!wrap) return; wrap.innerHTML="";
-  BACKING_CATS.forEach(cat=>{ const items=BACKINGS.map((b,i)=>({b,i})).filter(o=>o.b.g===cat); if(!items.length) return;
+  const cats=[...BACKING_CATS]; userCats.forEach(c=>{ if(!cats.includes(c)) cats.push(c); });
+  cats.forEach(cat=>{ const items=BACKINGS.map((b,i)=>({b,i})).filter(o=>o.b.g===cat); const ub=userBackings.filter(b=>b.cat===cat);
+    if(!items.length && !ub.length) return;
     const h=document.createElement("div"); h.className="beat-cat"; h.textContent=cat; wrap.appendChild(h);
     const row=document.createElement("div"); row.className="chip-row";
     items.forEach(({b,i})=>{ const c=document.createElement("button"); c.className="chip"+(playingBacking===i?" on":""); c.textContent=(playingBacking===i?"\u25fc ":"\u25b6 ")+b.name; c.addEventListener("click",()=>toggleBacking(i)); row.appendChild(c); });
+    ub.forEach(b=>{ const g=document.createElement("span"); g.style.cssText="display:inline-flex;gap:4px";
+      const c=document.createElement("button"); c.className="chip"+(playingUserBacking===b.id?" on":""); c.textContent=(playingUserBacking===b.id?"\u25fc ":"\u25b6 ")+b.name; c.addEventListener("click",()=>toggleUserBacking(b.id));
+      const x=document.createElement("button"); x.className="chip"; x.style.padding="9px 11px"; x.title="remove"; x.textContent="\u2715"; x.addEventListener("click",ev=>{ ev.stopPropagation(); removeUserBacking(b.id); });
+      g.appendChild(c); g.appendChild(x); row.appendChild(g); });
     wrap.appendChild(row); }); }
 
 /* ---- keyboard ---- */
@@ -1752,6 +1794,7 @@ document.getElementById("bpm").addEventListener("input",e=>{ bpm=+e.target.value
 document.getElementById("vol").addEventListener("input",e=>{ if(master) master.gain.value=(+e.target.value)/100; queueSave(); });
 document.getElementById("backVol").addEventListener("input",e=>{ if(backingBus) backingBus.gain.value=(+e.target.value)/100; queueSave(); });
 document.getElementById("loopFile").addEventListener("change",e=>{ addLoopFiles(e.target.files); e.target.value=""; });
+document.getElementById("backFile").addEventListener("change",e=>{ const cat=document.getElementById("backCat").value; addBackingFiles(e.target.files,cat); e.target.value=""; });
 document.getElementById("loopUrlBtn").addEventListener("click",()=>{ const u=document.getElementById("loopUrl").value.trim(); if(u) addLoopURL(u); });
 document.getElementById("resetKnobs").addEventListener("click",resetKnobs);
 ["pointerdown","touchend","keydown"].forEach(ev=>window.addEventListener(ev,()=>{ ensureAudio(); if(ctx&&ctx.state==="suspended") ctx.resume(); if(!midiAccess&&!NATIVE&&!EMBEDDED&&IS_IOS&&navigator.requestMIDIAccess) ensureMidiAccess(true); },{passive:true}));
@@ -1763,7 +1806,7 @@ if(samplesBlocked) setLoad("","built-in sounds");
 
 const extFoldEl=document.getElementById("extFold");
 if(extFoldEl) extFoldEl.addEventListener("toggle",()=>{ if(extFoldEl.open) ensureMidiAccess(); });
-initTheme(); loadPads(); loadFavs(); loadSettings(); loadTransport(); loadKnobs(); loadPresetBinds(); renderPads(); renderTransportBind(); renderKnobs(); renderBeats(); renderLoopsAll(); renderChords(); renderPresetBinds(); renderPiano(); render(); tick();
+initTheme(); loadPads(); loadFavs(); loadSettings(); loadTransport(); loadKnobs(); loadPresetBinds(); renderPads(); renderTransportBind(); renderKnobs(); renderBeats(); renderLoopsAll(); renderChords(); renderPresetBinds(); renderBackCats(); loadUserBackings(); renderPiano(); render(); tick();
 if(!NATIVE&&!EMBEDDED&&IS_IOS&&navigator.requestMIDIAccess) ensureMidiAccess(true);   // iOS: bind the keyboard input automatically so recording captures without a manual Connect
 if(nativeHasOut()) populateMidiOutputs();
 </script>
